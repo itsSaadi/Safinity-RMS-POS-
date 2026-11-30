@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Armchair, Bike, Check, Users } from 'lucide-react'
-import { groupTablesByFloor, isTableLocked } from '../api'
+import { groupTablesByFloor, isClosedOnToday, isTableLocked } from '../api'
 import { channelFromOrderCode } from '../api'
 import { notifications } from '../data/seed'
 import { resolveTaxPercent, summarize, usePos } from '../context/PosContext'
@@ -1001,7 +1001,7 @@ function TicketList({ close, mode }) {
   const navigate = useNavigate()
   const rows = useMemo(() => {
     if (mode === 'history') return history
-    return orders.filter((order) => order.prepStatus !== 'dispatched' && order.apiStatus !== 'DISPATCHED')
+    return orders.filter((order) => !isClosedOnToday(order))
   }, [history, mode, orders])
 
   return (

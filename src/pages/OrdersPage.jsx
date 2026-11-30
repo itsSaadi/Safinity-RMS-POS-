@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ChevronDown, CreditCard, LayoutGrid, Pencil, Rows3, Search } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { channelFromOrderCode } from '../api'
+import { channelFromOrderCode, isClosedOnToday } from '../api'
 import { usePos } from '../context/PosContext'
 import { formatTime, itemsLabel, orderLabel, pkr, prepLabel, sameDay, typeLabel } from '../utils/format'
 import Badge from '../components/ui/Badge'
@@ -76,7 +76,7 @@ export default function OrdersPage({ source = 'today' }) {
   const readOnly = source === 'history'
   const pool = readOnly
     ? history
-    : orders.filter((order) => order.prepStatus !== 'dispatched' && order.apiStatus !== 'DISPATCHED')
+    : orders.filter((order) => !isClosedOnToday(order))
   const preps = readOnly ? historyPreps : todayPreps
   const [mode, setMode] = useState('cards')
   const [query, setQuery] = useState('')

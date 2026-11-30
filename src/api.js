@@ -357,6 +357,17 @@ export async function updateOrderStatus(id, status) {
   })
 }
 
+/** Today's list keeps an order until it is both paid and dispatched. Cancelled orders leave immediately. */
+export function isClosedOnToday(order) {
+  if (!order) return true
+  const status = String(order.apiStatus || '').toUpperCase()
+  const prep = String(order.prepStatus || '').toLowerCase()
+  const paid = String(order.paymentStatus || '').toLowerCase() === 'paid'
+  const dispatched = status === 'DISPATCHED' || prep === 'dispatched'
+  const cancelled = status === 'CANCELLED' || prep === 'cancelled'
+  return cancelled || (paid && dispatched)
+}
+
 /** Editable until paid, cancelled, or dispatched (matches API assertOrderEditable). */
 export function canEditOrder(order) {
   if (!order) return false

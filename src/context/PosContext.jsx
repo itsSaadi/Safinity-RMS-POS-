@@ -8,6 +8,7 @@ import {
   canUserEditOrder,
   cancelOrder as cancelOrderApi,
   channelFromOrderCode,
+  isClosedOnToday,
   objectIdOrNull,
   clearStoredDesk,
   createCustomer,
@@ -162,12 +163,7 @@ export function summarize(cart, taxPercent = 0, taxInclusive = false, fees = {})
 }
 
 function isOpenOrder(order) {
-  if (!order) return false
-  const status = String(order.apiStatus || '').toUpperCase()
-  const prep = String(order.prepStatus || '').toLowerCase()
-  if (status === 'CANCELLED' || status === 'DISPATCHED') return false
-  if (prep === 'cancelled' || prep === 'dispatched') return false
-  return true
+  return !isClosedOnToday(order)
 }
 
 function mergeOrderReadyFlags(incoming, previous = []) {
