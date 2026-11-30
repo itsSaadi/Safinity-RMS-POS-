@@ -8,13 +8,10 @@ import Badge from '../ui/Badge'
 import DealLines from '../ui/DealLines'
 import PrintInvoiceMenu from './PrintInvoiceMenu'
 
-const flow = ['new', 'preparing', 'ready', 'dispatched']
-
 export default function OrderDrawer({ order, onClose, readOnly = false }) {
-  const { setPrepStatus, startCollect, cancelOrder, can, startEditOrder, canEditOrder, productById } = usePos()
+  const { startCollect, cancelOrder, can, startEditOrder, canEditOrder, productById } = usePos()
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
-  const next = flow[Math.min(flow.indexOf(order.prepStatus) + 1, flow.length - 1)]
   const canCancel = !readOnly && can('order:cancel') && order.apiStatus !== 'CANCELLED' && order.prepStatus !== 'cancelled'
   const showEdit = !readOnly && canEditOrder(order)
 
@@ -102,15 +99,6 @@ export default function OrderDrawer({ order, onClose, readOnly = false }) {
               >
                 <Pencil size={16} className="shrink-0" />
                 Edit order
-              </button>
-            )}
-            {!readOnly && order.prepStatus !== 'dispatched' && order.prepStatus !== 'cancelled' && (
-              <button
-                type="button"
-                onClick={() => setPrepStatus(order.id, next)}
-                className="inline-flex h-12 w-full items-center justify-center whitespace-nowrap rounded-2xl bg-[#e0f2fe] px-3 text-sm font-bold text-[#0369a1]"
-              >
-                Move to {prepLabel(next)}
               </button>
             )}
             {!readOnly && order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled' && (

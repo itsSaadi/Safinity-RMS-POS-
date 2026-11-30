@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { CreditCard, LayoutGrid, Pencil, Rows3, Search } from 'lucide-react'
+import { ChevronDown, CreditCard, LayoutGrid, Pencil, Rows3, Search } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { channelFromOrderCode } from '../api'
 import { usePos } from '../context/PosContext'
@@ -11,16 +11,64 @@ import OrderDrawer from '../components/orders/OrderDrawer'
 import PrintInvoiceMenu from '../components/orders/PrintInvoiceMenu'
 
 const payments = ['all', 'paid', 'unpaid', 'partial']
-const todayPreps = ['all', 'new', 'preparing', 'ready', 'cancelled']
-const historyPreps = ['all', 'new', 'preparing', 'ready', 'dispatched', 'cancelled']
-const flow = ['new', 'preparing', 'ready', 'dispatched']
-
+const todayPreps = ['all', 'received', 'preparing', 'dispatched', 'cancelled']
+const historyPreps = ['all', 'received', 'preparing', 'dispatched', 'cancelled']
 const statusOptions = [
-  { id: 'new', label: 'Received' },
+  { id: 'received', label: 'Received' },
   { id: 'preparing', label: 'Preparing' },
-  { id: 'ready', label: 'Ready' },
   { id: 'dispatched', label: 'Dispatched' },
 ]
+
+function flowStatus(status) {
+  const key = String(status || '').toLowerCase()
+  if (key === 'preparing' || key === 'ready') return 'preparing'
+  if (key === 'dispatched') return 'dispatched'
+  if (key === 'cancelled') return 'cancelled'
+  return 'received'
+}
+
+const statusTone = {
+  new: {
+    header: 'bg-[#ffedd5] text-[#9a3412]',
+    footer: 'bg-[#fff7ed]',
+    select: 'border-[#fdba74] bg-[#ffedd5] text-[#9a3412]',
+  },
+  preparing: {
+    header: 'bg-[#fef3c7] text-[#92400e]',
+    footer: 'bg-[#fffbeb]',
+    select: 'border-[#fcd34d] bg-[#fde68a] text-[#92400e]',
+  },
+  ready: {
+    header: 'bg-[#dcfce7] text-[#166534]',
+    footer: 'bg-[#f0fdf4]',
+    select: 'border-[#86efac] bg-[#bbf7d0] text-[#166534]',
+  },
+  dispatched: {
+    header: 'bg-[#e7e5e4] text-[#44403c]',
+    footer: 'bg-[#f5f5f4]',
+    select: 'border-[#d6d3d1] bg-[#e7e5e4] text-[#44403c]',
+  },
+  received: {
+    header: 'bg-[#ffedd5] text-[#9a3412]',
+    footer: 'bg-[#fff7ed]',
+    select: 'border-[#fdba74] bg-[#ffedd5] text-[#9a3412]',
+  },
+  cancelled: {
+    header: 'bg-[#fee2e2] text-[#991b1b]',
+    footer: 'bg-[#fef2f2]',
+    select: 'border-[#fca5a5] bg-[#fecaca] text-[#991b1b]',
+  },
+}
+
+function toneFor(status) {
+  return statusTone[flowStatus(status)] || statusTone.dispatched
+}
+
+function parseDateInput(value) {
+  const [year, month, day] = String(value).split('-').map(Number)
+  if (!year || !month || !day) return new Date(NaN)
+  return new Date(year, month - 1, day)
+}
 
 export default function OrdersPage({ source = 'today' }) {
   const { orders, history, orderTypes, loadOrders, ordersLoading, branchId, setPrepStatus, startCollect, startEditOrder, canEditOrder } = usePos()
@@ -50,14 +98,15 @@ export default function OrdersPage({ source = 'today' }) {
       if (q && !text.includes(q)) return false
       if (type !== 'all' && order.type !== type && channelFromOrderCode(order.type) !== channelFromOrderCode(type)) return false
       if (payment !== 'all' && order.paymentStatus !== payment) return false
-      if (prep !== 'all' && order.prepStatus !== prep) return false
-      if (date && !sameDay(order.createdAt, new Date(date))) return false
+      if (prep !== 'all' && flowStatus(order.prepStatus) !== prep) return false
+      if (!readOnly && !sameDay(order.createdAt, new Date())) return false
+      if (readOnly && date && !sameDay(order.createdAt, parseDateInput(date))) return false
       return true
     })
-  }, [pool, query, type, payment, prep, date])
+  }, [pool, query, type, payment, prep, date, readOnly])
 
   const setStatus = (order, next) => {
-    if (readOnly || !next || next === order.prepStatus) return
+    if (readOnly || !next || flowStatus(next) === flowStatus(order.prepStatus)) return
     setPrepStatus(order.id, next)
   }
 
@@ -77,8 +126,8 @@ export default function OrdersPage({ source = 'today' }) {
     <div className="flex h-full min-h-0 flex-col overflow-hidden px-4 py-4 md:px-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-orange-500">{readOnly ? 'Browse only' : 'Live service'}</p>
-          <h1 className="font-display text-2xl leading-none">{readOnly ? 'Order history' : 'Today’s orders'}</h1>
+          {/* <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-orange-500">{readOnly ? 'Browse only' : 'Live service'}</p> */}
+          {/* <h1 className="font-display text-2xl leading-none">{readOnly ? 'Order history' : 'Today’s orders'}</h1> */}
           {ordersLoading && <p className="mt-1 text-xs font-bold text-muted">Syncing…</p>}
         </div>
         <div className="flex items-center gap-2">
@@ -97,7 +146,9 @@ export default function OrdersPage({ source = 'today' }) {
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Ticket, guest, table, or item" className="h-11 w-full rounded-full border border-line bg-surface pl-10 pr-3 text-sm font-semibold outline-none" />
         </div>
-        <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="h-11 rounded-full border border-line bg-surface px-3 text-sm font-semibold" />
+        {readOnly && (
+          <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="h-11 rounded-full border border-line bg-surface px-3 text-sm font-semibold" />
+        )}
         <select value={type} onChange={(event) => setType(event.target.value)} className="h-11 rounded-full border border-line bg-surface px-3 text-sm font-semibold">
           <option value="all">All types</option>
           {orderTypes.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
@@ -170,9 +221,9 @@ export default function OrdersPage({ source = 'today' }) {
                           <div className="flex flex-wrap items-center gap-1.5">
                             {order.prepStatus !== 'cancelled' && (
                               <select
-                                value={order.prepStatus}
+                                value={flowStatus(order.prepStatus)}
                                 onChange={(event) => setStatus(order, event.target.value)}
-                                className="h-9 rounded-xl border border-line bg-white px-2 text-xs font-bold"
+                                className={`h-9 rounded-xl border px-2 text-xs font-bold ${toneFor(order.prepStatus).select}`}
                               >
                                 {statusOptions.map((item) => (
                                   <option key={item.id} value={item.id}>{item.label}</option>
@@ -218,46 +269,16 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, canEdit }
   const { productById } = usePos()
   const canPay = !readOnly && order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled'
   const items = order.items || []
-  const tone = {
-    new: {
-      header: 'bg-orange-100 text-orange-900',
-      footer: 'bg-orange-50',
-      dot: 'bg-orange-400',
-    },
-    preparing: {
-      header: 'bg-amber-100 text-amber-950',
-      footer: 'bg-amber-50',
-      dot: 'bg-amber-400',
-    },
-    ready: {
-      header: 'bg-emerald-100 text-emerald-950',
-      footer: 'bg-emerald-50',
-      dot: 'bg-emerald-400',
-    },
-    dispatched: {
-      header: 'bg-stone-200 text-stone-800',
-      footer: 'bg-stone-100',
-      dot: 'bg-stone-400',
-    },
-    cancelled: {
-      header: 'bg-red-100 text-red-900',
-      footer: 'bg-red-50',
-      dot: 'bg-red-400',
-    },
-  }[order.prepStatus] || {
-    header: 'bg-stone-200 text-stone-800',
-    footer: 'bg-stone-100',
-    dot: 'bg-stone-400',
-  }
+  const tone = toneFor(order.prepStatus)
 
   return (
     <motion.article
       layout
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      className="flex flex-col overflow-hidden rounded-2xl bg-surface text-left shadow-card"
+      className="flex h-[248px] flex-col overflow-hidden rounded-2xl bg-surface text-left shadow-card"
     >
-      <button type="button" onClick={onOpen} className={`w-full px-3 py-2.5 text-left ${tone.header}`}>
+      <button type="button" onClick={onOpen} className={`w-full shrink-0 px-3 py-2.5 text-left ${tone.header}`}>
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="truncate text-base font-extrabold leading-none">{orderLabel(order)}</p>
@@ -267,46 +288,49 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, canEdit }
         </div>
         <div className="mt-2 flex flex-wrap gap-1">
           <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${order.paymentStatus === 'paid' ? 'bg-[#16a34a] text-white' : 'bg-white/70'}`}>{order.paymentStatus}</span>
+          <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{prepLabel(order.prepStatus)}</span>
           <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{typeLabel(order.type)}</span>
         </div>
       </button>
 
-      <button type="button" onClick={onOpen} className="w-full px-3 py-2.5 text-left">
-        <ul className="space-y-1">
-          {items.slice(0, 4).map((item) => (
+      <div
+        onClick={onOpen}
+        className="min-h-0 flex-1 cursor-pointer overflow-y-auto overscroll-contain scroll-smooth px-3 py-2 text-left [scrollbar-width:thin]"
+      >
+        <ul className="list-disc space-y-1.5 pl-4 marker:text-stone-400">
+          {items.map((item) => (
             <li key={item.id} className="text-xs font-semibold text-ink">
-              <p className="truncate">
+              <p>
                 {item.qty} × {item.name}
                 {lineMetaShort(item) ? <span className="font-medium text-muted"> · {lineMetaShort(item)}</span> : null}
               </p>
-              <DealLines source={productById(item.productId) || item} className="mt-0.5 space-y-0.5 text-[11px] font-medium text-muted" />
+              <DealLines source={productById(item.productId) || item} className="mt-0.5 list-disc space-y-0.5 pl-4 text-[11px] font-medium text-muted marker:text-stone-300" />
             </li>
           ))}
-          {items.length > 4 && (
-            <li className="text-[11px] font-bold text-muted">+{items.length - 4} more</li>
-          )}
-          {!items.length && <li className="text-xs text-muted">No items</li>}
+          {!items.length && <li className="text-xs text-muted list-none -ml-4">No items</li>}
         </ul>
-        <p className="mt-2 truncate text-[11px] text-muted">
-          {formatTime(order.createdAt)} · {order.table || order.externalRef || 'Counter'}
-          {order.balance > 0 ? ` · due ${pkr(order.balance)}` : ''}
-        </p>
-      </button>
+      </div>
+      <p className="shrink-0 truncate px-3 pb-2 text-[11px] text-muted">
+        {formatTime(order.createdAt)} · {order.table || order.externalRef || 'Counter'}
+        {order.offline ? ' · waiting to send' : ''}
+        {order.syncError ? ` · ${order.syncError}` : ''}
+        {order.balance > 0 ? ` · due ${pkr(order.balance)}` : ''}
+      </p>
 
       {!readOnly && order.prepStatus !== 'cancelled' && (
         <div className={`flex items-center justify-between gap-2 px-2 py-2 ${tone.footer}`}>
           <label className="relative inline-flex min-w-0 flex-1">
-            <span className={`pointer-events-none absolute left-3 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full ${tone.dot}`} />
             <select
-              value={order.prepStatus}
+              value={flowStatus(order.prepStatus)}
               onChange={(event) => onStatus(event.target.value)}
-              className="h-10 w-full appearance-none rounded-xl border border-white/80 bg-white pl-7 pr-8 text-xs font-bold text-ink shadow-sm outline-none"
+              className={`h-10 w-full appearance-none rounded-xl border pl-3 pr-8 text-xs font-bold shadow-sm outline-none ${tone.select}`}
               aria-label="Change status"
             >
               {statusOptions.map((item) => (
                 <option key={item.id} value={item.id}>{item.label}</option>
               ))}
             </select>
+            <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 opacity-70" />
           </label>
           <div className="flex shrink-0 items-center gap-1.5">
             {canPay && (

@@ -1,19 +1,24 @@
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { channelFromOrderCode } from '../api'
+import DeliveryRadius from '../components/DeliveryRadius'
 import { cartCharges, usePos } from '../context/PosContext'
-import { DELIVERY_FEE } from '../data/catalog'
+import { numericText } from '../utils/format'
 import { money } from './money'
+
+const DELIVERY = new Set(['delivery', 'foodpanda', 'bite'])
 
 export default function OrderSummary({ totals, methodLabel, onMethod }) {
   const [open, setOpen] = useState(false)
-  const { cart, updateCart } = usePos()
+  const { cart, updateCart, serviceFee, deliveryFee, deliveryCharges } = usePos()
   const channel = channelFromOrderCode(cart.orderType)
-  const serviceValue = cart.serviceCharge == null || cart.serviceCharge === '' ? 0 : cart.serviceCharge
+  const fees = { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 }
+  const deliveryLike = DELIVERY.has(channel)
+  const serviceValue = cart.serviceCharge == null || cart.serviceCharge === '' ? serviceFee : cart.serviceCharge
   const deliveryValue = cart.deliveryCharge == null || cart.deliveryCharge === ''
-    ? (channel === 'delivery' ? DELIVERY_FEE : 0)
+    ? (deliveryLike && !fees.hasTiers ? deliveryFee : '')
     : cart.deliveryCharge
-  const { service, delivery } = cartCharges(cart)
+  const { service, delivery } = cartCharges(cart, fees)
   const charges = (totals.taxInclusive ? 0 : totals.tax) + service + delivery
   const taxLabel = totals.taxPercent != null
     ? `${totals.taxInclusive ? 'Tax incl.' : 'Tax'} ${totals.taxPercent}%`
@@ -42,6 +47,10 @@ export default function OrderSummary({ totals, methodLabel, onMethod }) {
           onChange={(deliveryCharge) => updateCart({ deliveryCharge })}
         />
       </div>
+      <DeliveryRadius className="mt-2" />
+      {deliveryLike && !fees.hasTiers && (
+        <p className="mt-1 text-[11px] text-[var(--pos-muted)]">No radius tiers. The branch flat delivery fee is used.</p>
+      )}
       {open && (
         <div className="mt-2 space-y-1 text-xs text-[var(--pos-muted)]">
           <Row label="Subtotal" value={money(totals.subtotal)} />
@@ -62,11 +71,11 @@ function ChargeField({ label, value, onChange }) {
     <label className="block text-[11px] font-semibold text-[var(--pos-muted)]">
       {label}
       <input
-        type="number"
-        min="0"
-        step="1"
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
         value={value}
-        onChange={(event) => onChange(Math.max(0, Number(event.target.value) || 0))}
+        onChange={(event) => onChange(numericText(event.target.value))}
         className="mt-1 h-9 w-full rounded-lg border border-[var(--pos-border)] bg-white px-2 text-sm font-semibold text-[var(--pos-text)] outline-none focus:border-[var(--pos-accent)]"
       />
     </label>

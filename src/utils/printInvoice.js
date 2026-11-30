@@ -84,7 +84,7 @@ function totalsHtml(order) {
     discount > 0 ? ['Discount', money(discount)] : null,
     tax > 0 ? [`Tax${order.taxInclusive ? ' incl.' : ''}${order.taxPercent ? ` (${order.taxPercent}%)` : ''}`, money(tax)] : null,
     service > 0 ? ['Service', money(service)] : null,
-    delivery > 0 ? ['Delivery', money(delivery)] : null,
+    delivery > 0 ? [`Delivery${order.deliveryRadiusKm ? ` (up to ${order.deliveryRadiusKm} km)` : ''}`, money(delivery)] : null,
     ['Total', money(order.amount)],
   ].filter(Boolean)
 
@@ -273,7 +273,6 @@ function attachDealLines(order, ctx) {
 export const INVOICE_TYPES = [
   { id: 'customer', label: 'Customer invoice' },
   { id: 'provision', label: 'Provision invoice' },
-  { id: 'kitchen', label: 'Kitchen ticket' },
 ]
 
 /** Open during the click, before any await, so the invoice is not blocked. */

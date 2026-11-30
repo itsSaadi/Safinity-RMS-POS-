@@ -6,8 +6,8 @@ import { channelFromOrderCode } from '../api'
 import { notifications } from '../data/seed'
 import { resolveTaxPercent, summarize, usePos } from '../context/PosContext'
 import { choiceGroupError, choiceHint, choiceIds, groupLimits, toggleGroupChoice } from '../utils/choices'
-import { formatTime, itemsLabel, lineMeta, orderLabel, prepLabel } from '../utils/format'
-import { INVOICE_TYPES, printInvoice } from '../utils/printInvoice'
+import { formatTime, itemsLabel, lineMeta, numericText, orderLabel, prepLabel } from '../utils/format'
+import { INVOICE_TYPES, preparePrintWindow, printInvoice } from '../utils/printInvoice'
 import Button from './Button'
 import Chip from './Chip'
 import ChoicePicker from '../components/ui/ChoicePicker'
@@ -41,7 +41,6 @@ export default function LightDialogs({ dialog, close, editor, payMethod, setPayM
   if (dialog === 'print') return <PrintDialog close={close} />
   if (dialog === 'pending') return <TicketList close={close} mode="pending" />
   if (dialog === 'history') return <TicketList close={close} mode="history" />
-  if (dialog === 'shift') return <ShiftDialog close={close} />
   if (dialog === 'bell') return <BellDialog close={close} />
   if (dialog === 'nav') return <NavDialog close={close} />
   return null
@@ -89,7 +88,7 @@ function DiscountDialog({ close }) {
     >
       <label className="block text-xs font-medium text-[var(--pos-muted)]">
         Amount off the subtotal
-        <input value={value} onChange={(event) => setValue(event.target.value)} inputMode="decimal" className="mt-2 h-12 w-full rounded-[var(--pos-radius)] border border-[var(--pos-border)] px-3 text-base text-[var(--pos-text)] outline-none focus:border-[var(--pos-accent)]" />
+        <input value={value} onChange={(event) => setValue(numericText(event.target.value))} inputMode="decimal" autoComplete="off" className="mt-2 h-12 w-full rounded-[var(--pos-radius)] border border-[var(--pos-border)] px-3 text-base text-[var(--pos-text)] outline-none focus:border-[var(--pos-accent)]" />
       </label>
     </Modal>
   )
@@ -102,6 +101,8 @@ function CustomerDialog({ close }) {
     customer: cart.customer,
     phone: cart.phone,
     address: cart.address,
+    addressLat: cart.addressLat ?? '',
+    addressLng: cart.addressLng ?? '',
     waiterId: cart.waiterId,
     zoneId: cart.zoneId,
     externalRef: cart.externalRef,
@@ -219,11 +220,17 @@ function CustomerDialog({ close }) {
         )}
         <Field label="Name" value={draft.customer} onChange={(customer) => set({ customer, customerId: '' })} />
         {type !== 'dine-in' && <Field label="Phone" value={draft.phone} onChange={(phone) => set({ phone })} />}
-        {type === 'delivery' && (
+        {['delivery', 'foodpanda', 'bite'].includes(type) && (
           <>
             <Field label="Address" value={draft.address} onChange={(address) => set({ address })} />
-            <Picker label="Zone" options={zones} value={draft.zoneId} onChange={(zoneId) => set({ zoneId })} />
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Latitude" value={draft.addressLat} onChange={(addressLat) => set({ addressLat })} />
+              <Field label="Longitude" value={draft.addressLng} onChange={(addressLng) => set({ addressLng })} />
+            </div>
           </>
+        )}
+        {type === 'delivery' && (
+          <Picker label="Zone" options={zones} value={draft.zoneId} onChange={(zoneId) => set({ zoneId })} />
         )}
         {(type === 'foodpanda' || type === 'bite') && (
           <Field label="Platform order no." value={draft.externalRef} onChange={(externalRef) => set({ externalRef })} />
@@ -660,7 +667,7 @@ function CalcRow({ label, value }) {
 
 function PayDialog({ close, payMethod, setPayMethod, take }) {
   const navigate = useNavigate()
-  const { cart, placeOrder, toast, paymentTypes, updateCart, taxInclusive, cashTaxPercent, cardTaxPercent, user, branchLabel, editingOrder, productById } = usePos()
+  const { cart, placeOrder, toast, paymentTypes, updateCart, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, user, branchLabel, editingOrder, productById } = usePos()
   const editing = Boolean(editingOrder?.id)
   const payNowMethods = paymentTypes.filter((item) => item.kind !== 'later')
   const [method, setMethod] = useState(payMethod === 'later' && take ? 'later' : (payMethod && payMethod !== 'later' ? payMethod : payNowMethods[0]?.kind || 'cash'))
@@ -675,7 +682,7 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
     ? paymentTypes.find((item) => item.kind === 'later')
     : (paymentTypes.find((item) => item.id === paymentTypeId)
       || payNowMethods.find((item) => item.kind === method))
-  const totals = summarize(cart, resolveTaxPercent(selectedPayment, { cashTaxPercent, cardTaxPercent, method }), taxInclusive)
+  const totals = summarize(cart, resolveTaxPercent(selectedPayment, { cashTaxPercent, cardTaxPercent, method }), taxInclusive, { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 })
   const [received, setReceived] = useState(String(totals.total))
   const [cashPart, setCashPart] = useState('')
   const [cardPart, setCardPart] = useState('')
@@ -753,10 +760,32 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
       cardAmount: method === 'card' ? totals.total : method === 'mixed' ? cardNum : 0,
       balance: method === 'later' ? totals.total : method === 'credit' ? Math.max(0, totals.total - receivedNum) : 0,
     }
+    let kitchenWindow = null
+    if (!editing) {
+      try {
+        kitchenWindow = preparePrintWindow()
+      } catch (error) {
+        toast(error.message || 'Allow pop-ups to print the kitchen ticket', 'bad')
+        return
+      }
+    }
     setBusy(true)
     try {
       const wasEditing = editing
       const order = await placeOrder({ ...payment, wallet, txn })
+      if (kitchenWindow) {
+        try {
+          printInvoice('kitchen', order, {
+            user,
+            branchLabel,
+            restaurant: user?.restaurant || {},
+            productById,
+          }, kitchenWindow)
+        } catch (error) {
+          kitchenWindow.close()
+          toast(error.message || 'Could not print the kitchen ticket', 'bad')
+        }
+      }
       if (wasEditing) {
         close()
         navigate('/orders')
@@ -764,6 +793,7 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
       }
       setDone({ ...order, change })
     } catch (err) {
+      kitchenWindow?.close()
       setError(err.message || 'Payment did not go through')
     } finally {
       setBusy(false)
@@ -895,7 +925,7 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
           </div>
           {(method === 'cash' || method === 'credit') && (
             <>
-              <Field label="Received" value={received} onChange={setReceived} />
+              <Field label="Received" value={received} onChange={(next) => setReceived(numericText(next))} />
               {method === 'cash' && (
                 <div className="flex flex-wrap gap-2">
                   <Button onClick={() => setReceived(String(totals.total))}>Exact</Button>
@@ -909,8 +939,8 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
           )}
           {method === 'mixed' && (
             <div className="grid grid-cols-2 gap-2">
-              <Field label="Cash" value={cashPart} onChange={setCashPart} />
-              <Field label="Card" value={cardPart} onChange={setCardPart} />
+              <Field label="Cash" value={cashPart} onChange={(next) => setCashPart(numericText(next))} />
+              <Field label="Card" value={cardPart} onChange={(next) => setCardPart(numericText(next))} />
             </div>
           )}
           {(method === 'easypaisa' || method === 'jazzcash') && (
@@ -929,9 +959,9 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
 }
 
 function SaveDialog({ close }) {
-  const { cart, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent } = usePos()
+  const { cart, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges } = usePos()
   const selectedPayment = paymentTypes.find((item) => item.id === cart.paymentTypeId)
-  const totals = summarize(cart, resolveTaxPercent(selectedPayment, { cashTaxPercent, cardTaxPercent, method: selectedPayment?.kind }), taxInclusive)
+  const totals = summarize(cart, resolveTaxPercent(selectedPayment, { cashTaxPercent, cardTaxPercent, method: selectedPayment?.kind }), taxInclusive, { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 })
   return (
     <Modal title="Ticket kept" onClose={close} footer={<Button variant="primary" onClick={close}>Keep open</Button>}>
       <p className="text-sm text-[var(--pos-muted)]">
@@ -944,9 +974,9 @@ function SaveDialog({ close }) {
 }
 
 function PrintDialog({ close }) {
-  const { cart, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent } = usePos()
+  const { cart, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges } = usePos()
   const selectedPayment = paymentTypes.find((item) => item.id === cart.paymentTypeId)
-  const totals = summarize(cart, resolveTaxPercent(selectedPayment, { cashTaxPercent, cardTaxPercent, method: selectedPayment?.kind }), taxInclusive)
+  const totals = summarize(cart, resolveTaxPercent(selectedPayment, { cashTaxPercent, cardTaxPercent, method: selectedPayment?.kind }), taxInclusive, { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 })
   return (
     <Modal title="Print ticket" onClose={close} footer={<Button variant="primary" onClick={() => window.print()} disabled={!cart.lines.length}>Print</Button>}>
       <div id="receipt" className="space-y-1 text-sm">
@@ -994,31 +1024,6 @@ function TicketList({ close, mode }) {
             </div>
             <p className="mt-1 text-xs text-[var(--pos-text)]">{itemsLabel(order)}</p>
             <p className="text-xs text-[var(--pos-muted)]">{order.customer || 'Walk-in'} · {formatTime(order.createdAt)} · {prepLabel(order.prepStatus)} · {order.paymentStatus}</p>
-          </li>
-        ))}
-      </ul>
-    </Modal>
-  )
-}
-
-function ShiftDialog({ close }) {
-  const { staff, setStaffStatus } = usePos()
-  return (
-    <Modal title="Shift open" onClose={close} footer={<Button onClick={close}>Close</Button>}>
-      <ul className="space-y-3">
-        {staff.map((person) => (
-          <li key={person.id} className="flex items-center justify-between gap-3">
-            <div>
-              <p className="font-medium">{person.name}</p>
-              <p className="text-xs text-[var(--pos-muted)]">{person.role} · {person.station}</p>
-            </div>
-            <div className="flex gap-2">
-              {['on', 'break'].map((status) => (
-                <Button key={status} variant={person.status === status ? 'dark' : 'secondary'} onClick={() => setStaffStatus(person.id, status)}>
-                  {status === 'on' ? 'On' : 'Break'}
-                </Button>
-              ))}
-            </div>
           </li>
         ))}
       </ul>

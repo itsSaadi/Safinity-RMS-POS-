@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { channelFromOrderCode } from '../api'
 import { usePos } from '../context/PosContext'
+import { OfflineBar } from '../components/OfflineToggle'
 import { preparePrintWindow, printInvoice } from '../utils/printInvoice'
 import CategoryChips from './CategoryChips'
 import LightDialogs from './dialogs'
@@ -75,10 +76,10 @@ export default function LightCounter() {
         onOrders={() => navigate('/orders')}
         onKitchen={() => navigate('/kitchen')}
         onMore={() => navigate('/more')}
-        onShift={() => openDialog('shift')}
         onBell={() => openDialog('bell')}
         onMenu={() => openDialog('nav')}
       />
+      <OfflineBar />
       <div className="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-3 lg:flex-row">
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
           <SearchBar query={query} onQuery={setQuery} onSubmit={submitSearch} />
@@ -127,7 +128,7 @@ export default function LightCounter() {
               return
             }
             if (['delivery', 'foodpanda', 'bite'].includes(channel) && !String(cart.address || '').trim()) {
-              toast('Add a delivery address', 'warn')
+              openDialog('customer')
               return
             }
             if ((channel === 'foodpanda' || channel === 'bite') && !String(cart.externalRef || '').trim()) {
@@ -135,27 +136,38 @@ export default function LightCounter() {
               return
             }
             let preview
+            let kitchenPreview
             try {
               preview = preparePrintWindow()
+              kitchenPreview = preparePrintWindow()
             } catch (error) {
+              preview?.close()
               toast(error.message || 'Allow pop-ups to print invoices', 'bad')
               return
             }
             payingLater.current = true
+            const printCtx = {
+              user,
+              branchLabel,
+              restaurant: user?.restaurant || {},
+              productById,
+            }
             try {
               const order = await placeOrder({
                 method: 'later',
                 status: 'unpaid',
                 received: 0,
               })
-              printInvoice('customer', order, {
-                user,
-                branchLabel,
-                restaurant: user?.restaurant || {},
-                productById,
-              }, preview)
+              printInvoice('customer', order, printCtx, preview)
+              try {
+                printInvoice('kitchen', order, printCtx, kitchenPreview)
+              } catch (error) {
+                kitchenPreview.close()
+                toast(error.message || 'Could not print the kitchen ticket', 'bad')
+              }
             } catch (error) {
               preview.close()
+              kitchenPreview.close()
               toast(error.message || 'Could not send the order', 'bad')
             } finally {
               payingLater.current = false

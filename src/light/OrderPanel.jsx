@@ -7,13 +7,14 @@ import OrderSummary from './OrderSummary'
 import TotalBar from './TotalBar'
 
 export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onWaiter, onGuest, onRider, onMenu, onMethod, onPrint, onDiscount, onClear, onPayNow, onPayLater, onSaveEdit, onCancelEdit }) {
-  const { cart, updateCart, setOrderType, setQty, removeLine, paymentTypes, tables, waiters, riders, orderTypes, orderChannel, taxInclusive, cashTaxPercent, cardTaxPercent, editingOrder } = usePos()
+  const { cart, updateCart, setOrderType, setQty, removeLine, paymentTypes, tables, waiters, riders, orderTypes, orderChannel, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, editingOrder } = usePos()
   const selectedPayment = paymentTypes.find((item) => item.id === cart.paymentTypeId)
     || paymentTypes.find((item) => item.kind === payMethod || item.id === payMethod)
   const totals = summarize(
     cart,
     resolveTaxPercent(selectedPayment, { cashTaxPercent, cardTaxPercent, method: selectedPayment?.kind || payMethod }),
     taxInclusive,
+    { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 },
   )
   const methodLabel = selectedPayment?.label || 'Cash'
   const countLabel = `${totals.count} item${totals.count === 1 ? '' : 's'}`
@@ -29,7 +30,7 @@ export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onW
   const editing = Boolean(editingOrder?.id)
 
   return (
-    <section className="flex h-full min-h-0 w-full flex-col rounded-[var(--pos-radius)] border border-[var(--pos-border)] bg-white shadow-[var(--pos-shadow)] lg:w-[40%]">
+    <section className="flex h-full min-h-0 w-full shrink-0 flex-col rounded-[var(--pos-radius)] border border-[var(--pos-border)] bg-white shadow-[var(--pos-shadow)] lg:w-[32%] lg:max-w-[400px]">
       <div className="flex items-center justify-between gap-2 px-4 pb-1 pt-3">
         <h2 className="text-base font-semibold">{editing ? `Edit ${editingOrder.orderNumber}` : 'New order'}</h2>
         <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 text-xs text-[var(--pos-muted)]">

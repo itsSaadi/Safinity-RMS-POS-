@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
-import { DELIVERY_FEE } from '../data/catalog'
-import { OPENING_FLOAT, seedExpenses, seedStaff } from '../data/seed'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { OPENING_FLOAT, seedExpenses } from '../data/seed'
 import {
+  apiStatusToPrep,
   buildOrderItemsPayload,
   can,
   canEditOrder,
@@ -15,6 +15,7 @@ import {
   fetchBranches,
   fetchCatalog,
   fetchCustomers,
+  fetchDeliveryCharges,
   fetchMe,
   fetchOrders,
   fetchPaymentTypes,
@@ -28,6 +29,7 @@ import {
   login,
   logout,
   mapCatalog,
+  mapDeliveryCharges,
   mapOrder,
   mapPaymentTypes,
   mapRestaurantOrderTypes,
@@ -37,6 +39,8 @@ import {
   normalizeOrderTypeCode,
   payOrder as payOrderApi,
   prepToApiStatus,
+  probeNetwork,
+  quoteDeliveryCharge,
   refreshSession,
   setStoredBranchId,
   setStoredCart,
@@ -45,6 +49,7 @@ import {
   updateOrderStatus,
 } from '../api'
 import { PAYMENT_METHODS as FALLBACK_PAYMENT_METHODS } from '../data/catalog'
+import { isLocalOrderId, isNetworkError, pendingForBranch, readManualOffline, readOfflineQueue, writeManualOffline, writeOfflineQueue } from '../offlineQueue'
 import { orderLabel, uid } from '../utils/format'
 
 const PosContext = createContext(null)
@@ -101,12 +106,22 @@ async function resolveSessionUser(seed) {
   }
 }
 
-export function cartCharges(cart) {
+const DELIVERY_CHANNELS = new Set(['delivery', 'foodpanda', 'bite'])
+
+export function cartCharges(cart, fees = {}) {
   const channel = channelFromOrderCode(cart?.orderType)
-  const service = Math.max(0, Number(cart?.serviceCharge) || 0)
-  const delivery = cart?.deliveryCharge == null || cart?.deliveryCharge === ''
-    ? (channel === 'delivery' ? DELIVERY_FEE : 0)
-    : Math.max(0, Number(cart.deliveryCharge) || 0)
+  const deliveryLike = DELIVERY_CHANNELS.has(channel)
+  const service = cart?.serviceCharge == null || cart?.serviceCharge === ''
+    ? Math.max(0, Number(fees.serviceFee) || 0)
+    : Math.max(0, Number(cart.serviceCharge) || 0)
+  let delivery = 0
+  if (deliveryLike) {
+    if (cart?.deliveryCharge != null && cart?.deliveryCharge !== '') {
+      delivery = Math.max(0, Number(cart.deliveryCharge) || 0)
+    } else if (!fees.hasTiers) {
+      delivery = Math.max(0, Number(fees.deliveryFee) || 0)
+    }
+  }
   return { service, delivery }
 }
 
@@ -118,11 +133,11 @@ export function resolveTaxPercent(paymentType, { cashTaxPercent = 0, cardTaxPerc
   return Math.max(0, Number(cashTaxPercent) || 0)
 }
 
-export function summarize(cart, taxPercent = 0, taxInclusive = false) {
+export function summarize(cart, taxPercent = 0, taxInclusive = false, fees = {}) {
   const count = cart.lines.reduce((sum, line) => sum + line.qty, 0)
   const subtotal = cart.lines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0)
   const discount = Math.min(subtotal, Math.max(0, Number(cart.discount) || 0))
-  const { service, delivery } = cartCharges(cart)
+  const { service, delivery } = cartCharges(cart, fees)
   const afterDiscount = Math.max(0, subtotal - discount)
   const percent = Math.max(0, Number(taxPercent) || 0)
   const inclusive = Boolean(taxInclusive)
@@ -183,6 +198,29 @@ export function PosProvider({ children }) {
   const [taxInclusive, setTaxInclusive] = useState(false)
   const [cashTaxPercent, setCashTaxPercent] = useState(0)
   const [cardTaxPercent, setCardTaxPercent] = useState(0)
+  const [deliveryFee, setDeliveryFee] = useState(0)
+  const [serviceFee, setServiceFee] = useState(0)
+  const [deliveryCharges, setDeliveryCharges] = useState([])
+  const queueRef = useRef(readOfflineQueue())
+  const [offlineQueue, setOfflineQueue] = useState(queueRef.current)
+  const [manualOffline, setManualOfflineState] = useState(readManualOffline)
+  const [networkOnline, setNetworkOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false))
+  const [syncing, setSyncing] = useState(false)
+  const manualRef = useRef(manualOffline)
+  const onlineRef = useRef(networkOnline)
+  const syncingRef = useRef(false)
+  const syncQueueRef = useRef(async () => {})
+  manualRef.current = manualOffline
+  onlineRef.current = networkOnline
+  const offline = manualOffline || !networkOnline
+
+  const replaceQueue = (next) => {
+    const value = typeof next === 'function' ? next(queueRef.current) : next
+    queueRef.current = value
+    writeOfflineQueue(value)
+    setOfflineQueue(value)
+    return value
+  }
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState([{ id: 'all', name: 'All' }])
   const [tables, setTables] = useState([])
@@ -195,7 +233,6 @@ export function PosProvider({ children }) {
   const [ordersLoading, setOrdersLoading] = useState(false)
   const [expenses, setExpenses] = useState(seedExpenses)
   const [riders, setRiders] = useState([])
-  const [staff, setStaff] = useState(seedStaff)
   const [recentIds, setRecentIds] = useState([])
   const [toasts, setToasts] = useState([])
   const [closing, setClosing] = useState(null)
@@ -331,14 +368,17 @@ export function PosProvider({ children }) {
       setProducts([])
       setCategories([{ id: 'all', name: 'All' }])
       applyLookups({ tables: [], waiters: [], riders: [], paymentTypes: [] })
+      setDeliveryCharges([])
       return
     }
 
+    const chargesPromise = loadDeliveryCharges(selectedBranchId, person)
     if (!force) {
       const cached = getStoredDesk(selectedBranchId)
       if (cached?.savedAt) {
         applyDeskCache(cached, orderType)
         setDeskError('')
+        await chargesPromise
         return
       }
     }
@@ -350,6 +390,7 @@ export function PosProvider({ children }) {
       applyCatalogRows(bundle.catalog, orderType)
       applyLookups(bundle)
       setStoredDesk(selectedBranchId, bundle)
+      await chargesPromise
       setDeskError('')
     } catch (error) {
       const cached = getStoredDesk(selectedBranchId)
@@ -374,11 +415,32 @@ export function PosProvider({ children }) {
       setTaxInclusive(false)
       setCashTaxPercent(0)
       setCardTaxPercent(0)
+      setDeliveryFee(0)
+      setServiceFee(0)
       return
     }
     setTaxInclusive(Boolean(branch.taxInclusive))
     setCashTaxPercent(Math.max(0, Number(branch.cashTaxPercent) || 0))
     setCardTaxPercent(Math.max(0, Number(branch.cardTaxPercent) || 0))
+    setDeliveryFee(Math.max(0, Number(branch.deliveryFee) || 0))
+    setServiceFee(Math.max(0, Number(branch.serviceFee) || 0))
+  }
+
+  const loadDeliveryCharges = async (selectedBranchId, person = user) => {
+    if (!selectedBranchId || !person) {
+      setDeliveryCharges([])
+      return
+    }
+    if (!can(person, 'branch:read') && person.role !== 'SUPER_ADMIN') {
+      setDeliveryCharges([])
+      return
+    }
+    try {
+      const rows = await fetchDeliveryCharges(selectedBranchId, person.restaurantId || person.restaurant?.id)
+      setDeliveryCharges(mapDeliveryCharges(rows))
+    } catch {
+      setDeliveryCharges([])
+    }
   }
 
   const upsertOrder = (mapped) => {
@@ -417,14 +479,27 @@ export function PosProvider({ children }) {
         ? payload
         : payload?.items || payload?.data || payload?.results || []
       const mapped = rows.map((row) => mapOrder(row)).filter(Boolean)
+      const pending = pendingForBranch(queueRef.current, selectedBranchId)
+      const pendingIds = new Set(pending.map((order) => order.id))
       setOrders((current) => mergeOrderReadyFlags(
-        mapped.filter(isOpenOrder),
+        [...pending.filter(isOpenOrder), ...mapped.filter((order) => isOpenOrder(order) && !pendingIds.has(order.id))],
         current,
       ))
       // History uses the same list API response — full set for browse/filter only.
-      setHistory((current) => mergeOrderReadyFlags(mapped, current))
+      setHistory((current) => mergeOrderReadyFlags(
+        [...pending, ...mapped.filter((order) => !pendingIds.has(order.id))],
+        current,
+      ))
     } catch (error) {
-      if (error.status !== 403) toast(error.message || 'Could not load orders', 'bad')
+      if (isNetworkError(error)) {
+        setNetworkOnline(false)
+        const pending = pendingForBranch(queueRef.current, selectedBranchId)
+        setOrders(pending.filter(isOpenOrder))
+        setHistory((current) => {
+          const ids = new Set(current.map((order) => order.id))
+          return [...pending.filter((order) => !ids.has(order.id)), ...current]
+        })
+      } else if (error.status !== 403) toast(error.message || 'Could not load orders', 'bad')
     } finally {
       setOrdersLoading(false)
     }
@@ -587,6 +662,9 @@ export function PosProvider({ children }) {
     setTaxInclusive(false)
     setCashTaxPercent(0)
     setCardTaxPercent(0)
+    setDeliveryFee(0)
+    setServiceFee(0)
+    setDeliveryCharges([])
     setRawCatalog([])
     setProducts([])
     setCategories([{ id: 'all', name: 'All' }])
@@ -679,6 +757,10 @@ export function PosProvider({ children }) {
 
   const startEditOrder = (order) => {
     if (!order) return false
+    if (order.offline || isLocalOrderId(order.id)) {
+      toast('This order is waiting to send. It can be edited after it is online.', 'warn')
+      return false
+    }
     if (!canEditOrder(order)) {
       toast('This order can no longer be edited', 'warn')
       return false
@@ -730,6 +812,11 @@ export function PosProvider({ children }) {
       discount: Number(order.discountAmount) || 0,
       serviceCharge: Number(order.serviceCharge) || 0,
       deliveryCharge: Number(order.deliveryCharge) || 0,
+      deliveryDistanceKm: order.deliveryDistanceKm ?? '',
+      deliveryRadiusKm: order.deliveryRadiusKm ?? '',
+      deliveryRadiusChargeId: order.deliveryRadiusChargeId || '',
+      addressLat: order.addressLat ?? '',
+      addressLng: order.addressLng ?? '',
       quote: null,
     })
     toast(`Editing ${orderLabel(order)}`)
@@ -739,10 +826,14 @@ export function PosProvider({ children }) {
   const buildCartOrderBody = (payment = {}) => {
     const orderType = normalizeOrderTypeCode(cart.orderType)
     const channel = channelFromOrderCode(orderType)
-    const deliveryLike = ['delivery', 'foodpanda', 'bite'].includes(channel)
+    const deliveryLike = DELIVERY_CHANNELS.has(channel)
     if (channel === 'dine-in' && !cart.tableId) throw new Error('Choose a table')
     if (deliveryLike && !String(cart.address || '').trim()) throw new Error('Add a delivery address')
     if (!cart.lines.length) throw new Error('Add at least one item')
+    const fees = { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 }
+    if (deliveryLike && fees.hasTiers && (cart.deliveryCharge == null || cart.deliveryCharge === '') && !cart.deliveryRadiusChargeId) {
+      throw new Error('Choose a delivery radius or enter a distance')
+    }
 
     const requestedId = payment.method === 'later'
       ? paymentTypes.find((type) => type.kind === 'later')?.id
@@ -771,16 +862,68 @@ export function PosProvider({ children }) {
       ].filter(Boolean).join('\n') || undefined,
       discountAmount: Number(cart.discount) || 0,
       taxPercent,
-      serviceCharge: cartCharges(cart).service,
-      deliveryCharge: cartCharges(cart).delivery,
+      serviceCharge: cartCharges(cart, fees).service,
+      deliveryCharge: deliveryLike ? cartCharges(cart, fees).delivery : 0,
+      deliveryDistanceKm: deliveryLike && Number.isFinite(Number(cart.deliveryDistanceKm)) && cart.deliveryDistanceKm !== ''
+        ? Number(cart.deliveryDistanceKm)
+        : undefined,
+      deliveryRadiusChargeId: deliveryLike ? (objectIdOrNull(cart.deliveryRadiusChargeId) || undefined) : undefined,
       deliveryAddress: deliveryLike
         ? {
           line1: String(cart.address).trim(),
           phone: cart.phone || undefined,
           notes: cart.externalRef || undefined,
+          lat: Number.isFinite(Number(cart.addressLat)) && cart.addressLat !== '' ? Number(cart.addressLat) : undefined,
+          lng: Number.isFinite(Number(cart.addressLng)) && cart.addressLng !== '' ? Number(cart.addressLng) : undefined,
         }
         : null,
       items: buildOrderItemsPayload(cart.lines),
+    }
+  }
+
+  const pickDeliveryTier = (tier) => {
+    if (!tier) return
+    setCart((current) => ({
+      ...current,
+      quote: null,
+      deliveryRadiusChargeId: tier.id,
+      deliveryRadiusKm: tier.radiusKm,
+      deliveryCharge: tier.charge,
+    }))
+  }
+
+  const quoteDelivery = async ({ distanceKm, lat, lng } = {}) => {
+    if (!branchId) return null
+    const hasDistance = distanceKm !== '' && distanceKm != null && Number.isFinite(Number(distanceKm))
+    const hasPin = lat !== '' && lat != null && lng !== '' && lng != null
+    if (!hasDistance && !hasPin) {
+      toast('Enter a distance or a map pin', 'warn')
+      return null
+    }
+    try {
+      const payload = await quoteDeliveryCharge({
+        branchId,
+        distanceKm: hasDistance ? Number(distanceKm) : undefined,
+        lat: hasPin && !hasDistance ? lat : undefined,
+        lng: hasPin && !hasDistance ? lng : undefined,
+      })
+      const quote = payload?.deliveryCharge != null ? payload : payload?.data
+      if (!quote || quote.matched === false) {
+        toast('This distance is outside the delivery range', 'warn')
+        return null
+      }
+      setCart((current) => ({
+        ...current,
+        quote: null,
+        deliveryCharge: Number(quote.deliveryCharge) || 0,
+        deliveryDistanceKm: quote.deliveryDistanceKm ?? (hasDistance ? Number(distanceKm) : current.deliveryDistanceKm),
+        deliveryRadiusKm: quote.deliveryRadiusKm ?? '',
+        deliveryRadiusChargeId: quote.deliveryRadiusChargeId ? String(quote.deliveryRadiusChargeId) : '',
+      }))
+      return quote
+    } catch (error) {
+      toast(error.message || 'Could not quote delivery', 'bad')
+      return null
     }
   }
 
@@ -867,11 +1010,104 @@ export function PosProvider({ children }) {
     }
     const payNow = payment.method && payment.method !== 'later'
     if (payNow && !body.paymentTypeId) throw new Error('Choose a payment type')
+    if (payNow) {
+      const amountPaid = Math.max(0, Number(payment.received != null ? payment.received : 0) || 0)
+      if (amountPaid <= 0) throw new Error('Enter an amount paid')
+    }
+
+    const queueOfflineOrder = (notice) => {
+      const localId = `local:${uid('off')}`
+      const fees = { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 }
+      const totals = summarize(cart, body.taxPercent, taxInclusive, fees)
+      const table = tables.find((item) => item.id === cart.tableId)
+      const paymentType = paymentTypes.find((item) => item.id === body.paymentTypeId)
+      const amountPaid = payNow ? Math.max(0, Number(payment.received) || totals.total) : 0
+      const order = {
+        id: localId,
+        offline: true,
+        syncError: '',
+        orderNumber: `OFF-${String(Date.now()).slice(-5)}`,
+        createdAt: Date.now(),
+        customer: cart.customer || '',
+        customerId: cart.customerId || '',
+        phone: cart.phone || '',
+        type: body.orderType,
+        source: 'POS',
+        table: table?.label || '',
+        tableId: cart.tableId || '',
+        waiter: cart.waiter || '',
+        waiterId: cart.waiterId || '',
+        rider: cart.rider || '',
+        riderId: cart.riderId || '',
+        address: cart.address || '',
+        addressLat: cart.addressLat ?? '',
+        addressLng: cart.addressLng ?? '',
+        externalRef: cart.externalRef || '',
+        paymentStatus: payNow ? 'paid' : 'unpaid',
+        paymentMethod: payment.method || paymentType?.kind || '',
+        paymentTypeId: body.paymentTypeId || '',
+        paymentTypeName: paymentType?.label || '',
+        received: amountPaid,
+        balance: payNow ? 0 : totals.total,
+        amount: totals.total,
+        amountReturn: payNow ? Math.max(0, Number(payment.change) || 0) : 0,
+        prepStatus: 'new',
+        apiStatus: 'PENDING',
+        taxInclusive,
+        taxPercent: body.taxPercent,
+        taxAmount: totals.tax,
+        subtotal: totals.subtotal,
+        discountAmount: totals.discount,
+        serviceCharge: totals.service,
+        deliveryCharge: totals.delivery,
+        deliveryDistanceKm: body.deliveryDistanceKm ?? '',
+        deliveryRadiusKm: cart.deliveryRadiusKm ?? '',
+        deliveryRadiusChargeId: body.deliveryRadiusChargeId || '',
+        notes: body.notes || '',
+        items: cart.lines.map((line) => ({ ...line })),
+      }
+      replaceQueue((current) => [...current, {
+        localId,
+        branchId,
+        createdAt: order.createdAt,
+        status: 'PENDING',
+        error: '',
+        body: {
+          ...body,
+          notes: [body.notes, `Offline: ${localId}`].filter(Boolean).join('\n'),
+        },
+        pay: payNow ? {
+          paymentTypeId: body.paymentTypeId,
+          amountPaid,
+          amountReturn: order.amountReturn,
+          notes: payment.txn || payment.wallet || undefined,
+        } : null,
+        order,
+      }])
+      upsertOrder(order)
+      if (order.tableId) {
+        setTables((current) => current.map((item) => (
+          item.id === order.tableId ? { ...item, status: 'OCCUPIED' } : item
+        )))
+      }
+      clearCart()
+      toast(notice)
+      return order
+    }
+
+    if (offline) {
+      return queueOfflineOrder('Saved on this device. It will send when you are back online.')
+    }
 
     let created
     try {
       created = await createOrder(body)
     } catch (error) {
+      if (isNetworkError(error)) {
+        setNetworkOnline(false)
+        onlineRef.current = false
+        return queueOfflineOrder('Connection lost. Order saved on this device.')
+      }
       if (error?.status === 409 && /table/i.test(error.message || '')) {
         markTableOccupied(body.tableId)
         throw new Error(error.message || 'This table is already occupied and cannot take another dine-in order')
@@ -923,6 +1159,24 @@ export function PosProvider({ children }) {
       toast('Use cancel to void an order', 'warn')
       return
     }
+    if (isLocalOrderId(orderId)) {
+      const prep = apiStatusToPrep(apiStatus)
+      replaceQueue((current) => current.map((item) => {
+        if (item.localId !== orderId) return item
+        const order = { ...item.order, prepStatus: prep, apiStatus }
+        upsertOrder(order)
+        return { ...item, status: apiStatus, order }
+      }))
+      if (apiStatus === 'READY') {
+        const queued = queueRef.current.find((item) => item.localId === orderId)
+        if (queued?.order?.tableId) {
+          setTables((current) => current.map((table) => (
+            table.id === queued.order.tableId ? { ...table, status: 'AVAILABLE' } : table
+          )))
+        }
+      }
+      return
+    }
     try {
       const updated = await updateOrderStatus(orderId, apiStatus)
       const mapped = mapOrder(updated)
@@ -966,6 +1220,38 @@ export function PosProvider({ children }) {
       toast('Enter an amount paid', 'bad')
       return null
     }
+    if (isLocalOrderId(orderId)) {
+      const paymentType = paymentTypes.find((item) => item.id === paymentTypeId)
+      let saved = null
+      replaceQueue((current) => current.map((item) => {
+        if (item.localId !== orderId) return item
+        const order = {
+          ...item.order,
+          paymentStatus: 'paid',
+          paymentTypeId,
+          paymentTypeName: paymentType?.label || item.order.paymentTypeName,
+          paymentMethod: payment.method || paymentType?.kind || item.order.paymentMethod,
+          received: amountPaid,
+          balance: 0,
+          amountReturn: Math.max(0, Number(payment.change) || 0),
+        }
+        saved = order
+        return {
+          ...item,
+          order,
+          pay: {
+            paymentTypeId,
+            amountPaid,
+            amountReturn: order.amountReturn,
+            notes: payment.notes || payment.txn || undefined,
+          },
+        }
+      }))
+      if (saved) upsertOrder(saved)
+      setCollectingId(null)
+      toast('Payment saved. It will send with the order.')
+      return saved
+    }
     try {
       const existing = orders.find((row) => row.id === orderId) || history.find((row) => row.id === orderId)
       const paid = await payOrderApi(orderId, {
@@ -990,6 +1276,21 @@ export function PosProvider({ children }) {
     if (!can(user, 'order:cancel') && user.role !== 'SUPER_ADMIN') {
       toast('No cancel permission', 'bad')
       return null
+    }
+    if (isLocalOrderId(orderId)) {
+      const queued = queueRef.current.find((item) => item.localId === orderId)
+      replaceQueue((current) => current.filter((item) => item.localId !== orderId))
+      const mapped = queued?.order
+        ? { ...queued.order, prepStatus: 'cancelled', apiStatus: 'CANCELLED', paymentStatus: 'cancelled' }
+        : null
+      if (mapped) upsertOrder(mapped)
+      if (mapped?.tableId) {
+        setTables((current) => current.map((table) => (
+          table.id === mapped.tableId ? { ...table, status: 'AVAILABLE' } : table
+        )))
+      }
+      toast(`Order ${mapped?.orderNumber || ''} cancelled`.trim())
+      return mapped
     }
     try {
       const updated = await cancelOrderApi(orderId, { reason })
@@ -1017,8 +1318,175 @@ export function PosProvider({ children }) {
     setRiders((current) => current.map((rider) => (rider.id === riderId ? { ...rider, status } : rider)))
   }
 
-  const setStaffStatus = (staffId, status) => {
-    setStaff((current) => current.map((person) => (person.id === staffId ? { ...person, status } : person)))
+  const toastRef = useRef(toast)
+  toastRef.current = toast
+
+  syncQueueRef.current = async () => {
+    if (syncingRef.current || manualRef.current) return
+    const waiting = queueRef.current.filter((item) => item?.body && !item.error)
+    if (!waiting.length) return
+    syncingRef.current = true
+    setSyncing(true)
+    let sent = 0
+    try {
+      for (const item of waiting) {
+        if (manualRef.current || !onlineRef.current) break
+        try {
+          let created = await createOrder(item.body)
+          const createdId = created?.id || created?._id
+          if (item.pay?.paymentTypeId && createdId) {
+            created = await payOrderApi(createdId, item.pay)
+          }
+          const status = String(item.status || 'PENDING').toUpperCase()
+          const currentId = created?.id || created?._id || createdId
+          if (currentId && status && status !== 'PENDING' && status !== 'RECEIVED') {
+            try {
+              created = await updateOrderStatus(currentId, status)
+            } catch {
+              // The order is saved. Kitchen can move it if the status update did not land.
+            }
+          }
+          const mapped = mapOrder(created, { customer: item.order?.customer, phone: item.order?.phone })
+          replaceQueue((current) => current.filter((row) => row.localId !== item.localId))
+          setOrders((current) => {
+            const without = current.filter((row) => row.id !== item.localId && row.id !== mapped?.id)
+            if (mapped && isOpenOrder(mapped)) return [mapped, ...without].sort((a, b) => b.createdAt - a.createdAt)
+            return without
+          })
+          setHistory((current) => {
+            const without = current.filter((row) => row.id !== item.localId && row.id !== mapped?.id)
+            return mapped ? [mapped, ...without].sort((a, b) => b.createdAt - a.createdAt) : without
+          })
+          sent += 1
+        } catch (error) {
+          if (isNetworkError(error)) {
+            onlineRef.current = false
+            setNetworkOnline(false)
+            toastRef.current('Connection lost while sending saved orders', 'warn')
+            break
+          }
+          const message = error.message || 'Could not send a saved order'
+          replaceQueue((current) => current.map((row) => (
+            row.localId === item.localId
+              ? { ...row, error: message, order: { ...row.order, syncError: message } }
+              : row
+          )))
+          const failed = queueRef.current.find((row) => row.localId === item.localId)
+          if (failed?.order) upsertOrder(failed.order)
+          toastRef.current(message, 'bad')
+        }
+      }
+      if (sent) toastRef.current(sent === 1 ? '1 saved order sent' : `${sent} saved orders sent`)
+    } finally {
+      syncingRef.current = false
+      setSyncing(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!user) return undefined
+    let stop = false
+    let seen = false
+    const check = async () => {
+      const online = await probeNetwork()
+      if (stop) return
+      const was = onlineRef.current
+      onlineRef.current = online
+      setNetworkOnline(online)
+      if (!seen) {
+        seen = true
+        if (!online) toastRef.current('No connection. New orders stay on this device.')
+      } else if (was && !online) {
+        toastRef.current('No connection. New orders stay on this device.')
+      } else if (!was && online && !manualRef.current) {
+        toastRef.current(queueRef.current.length ? 'Back online. Sending saved orders…' : 'Back online')
+      }
+      if (online && !manualRef.current && queueRef.current.some((item) => item?.body && !item.error)) {
+        syncQueueRef.current()
+      }
+    }
+    const onOffline = () => {
+      if (!onlineRef.current) return
+      onlineRef.current = false
+      setNetworkOnline(false)
+      toastRef.current('No connection. New orders stay on this device.')
+    }
+    check()
+    window.addEventListener('online', check)
+    window.addEventListener('offline', onOffline)
+    const id = window.setInterval(check, 20000)
+    return () => {
+      stop = true
+      window.removeEventListener('online', check)
+      window.removeEventListener('offline', onOffline)
+      window.clearInterval(id)
+    }
+  }, [user])
+
+  useEffect(() => {
+    if (!branchId) return
+    const pending = pendingForBranch(queueRef.current, branchId).filter(isOpenOrder)
+    if (!pending.length) return
+    setOrders((current) => {
+      const ids = new Set(current.map((order) => order.id))
+      const extra = pending.filter((order) => !ids.has(order.id))
+      return extra.length ? [...extra, ...current].sort((a, b) => b.createdAt - a.createdAt) : current
+    })
+  }, [branchId])
+
+  const retrySync = async () => {
+    if (syncingRef.current) return
+    const online = await probeNetwork()
+    onlineRef.current = online
+    setNetworkOnline(online)
+    if (!online) {
+      toast('Still no connection. Saved orders will send when it returns.', 'warn')
+      return
+    }
+    if (manualRef.current) {
+      toast('Turn offline mode off to send saved orders.', 'warn')
+      return
+    }
+    replaceQueue((current) => current.map((item) => ({ ...item, error: '', order: { ...item.order, syncError: '' } })))
+    if (queueRef.current.length) {
+      toast('Sending saved orders…')
+      syncQueueRef.current()
+    }
+  }
+
+  const toggleOffline = async () => {
+    if (syncingRef.current) return
+    if (manualRef.current) {
+      manualRef.current = false
+      setManualOfflineState(false)
+      writeManualOffline(false)
+      replaceQueue((current) => current.map((item) => ({ ...item, error: '', order: { ...item.order, syncError: '' } })))
+      const online = await probeNetwork()
+      onlineRef.current = online
+      setNetworkOnline(online)
+      if (!online) toast('Still no connection. Saved orders will send when it returns.', 'warn')
+      else if (queueRef.current.length) {
+        toast('Back online. Sending saved orders…')
+        syncQueueRef.current()
+      } else toast('Online')
+      return
+    }
+    if (!onlineRef.current) {
+      const online = await probeNetwork()
+      onlineRef.current = online
+      setNetworkOnline(online)
+      if (!online) {
+        toast('No connection yet. New orders stay on this device.', 'warn')
+        return
+      }
+      toast(queueRef.current.length ? 'Connection is back. Sending saved orders…' : 'Connection is back')
+      if (queueRef.current.some((item) => !item.error)) syncQueueRef.current()
+      return
+    }
+    manualRef.current = true
+    setManualOfflineState(true)
+    writeManualOffline(true)
+    toast('Offline mode on. New orders stay on this device.')
   }
 
   const productById = (id) => products.find((product) => String(product.id) === String(id))
@@ -1041,6 +1509,18 @@ export function PosProvider({ children }) {
       taxInclusive,
       cashTaxPercent,
       cardTaxPercent,
+      deliveryFee,
+      serviceFee,
+      deliveryCharges,
+      offline,
+      networkOnline,
+      manualOffline,
+      offlineQueue,
+      syncing,
+      toggleOffline,
+      retrySync,
+      pickDeliveryTier,
+      quoteDelivery,
       selectBranch,
       products,
       categories,
@@ -1082,8 +1562,6 @@ export function PosProvider({ children }) {
       addExpense,
       riders,
       setRiderStatus,
-      staff,
-      setStaffStatus,
       recentIds,
       toasts,
       dismissToast,
@@ -1091,12 +1569,11 @@ export function PosProvider({ children }) {
       closing,
       setClosing,
       openingFloat: OPENING_FLOAT,
-      onShift: Boolean(user),
       signIn,
       signOut,
       can: allowed,
     }),
-    [theme, user, booting, deskError, menuLoading, lookupsLoading, refreshing, branches, branchId, branchLabel, taxInclusive, cashTaxPercent, cardTaxPercent, products, categories, tables, waiters, zones, paymentTypes, orderTypes, cart, orders, history, ordersLoading, expenses, riders, staff, recentIds, toasts, closing, collectingId, editingOrder],
+    [theme, user, booting, deskError, menuLoading, lookupsLoading, refreshing, branches, branchId, branchLabel, taxInclusive, cashTaxPercent, cardTaxPercent, deliveryFee, serviceFee, deliveryCharges, offline, networkOnline, manualOffline, offlineQueue, syncing, products, categories, tables, waiters, zones, paymentTypes, orderTypes, cart, orders, history, ordersLoading, expenses, riders, recentIds, toasts, closing, collectingId, editingOrder],
   )
 
   return <PosContext.Provider value={value}>{children}</PosContext.Provider>

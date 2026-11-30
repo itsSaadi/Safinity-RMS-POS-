@@ -43,6 +43,16 @@ export function uid(prefix = 'id') {
   return `${prefix}-${Math.random().toString(36).slice(2, 9)}`
 }
 
+/** Digits only, with a single decimal point. Used by amount and distance fields. */
+export function numericText(value, { decimal = true } = {}) {
+  const raw = String(value ?? '')
+  if (!decimal) return raw.replace(/\D/g, '')
+  const cleaned = raw.replace(/[^\d.]/g, '')
+  const dot = cleaned.indexOf('.')
+  if (dot === -1) return cleaned
+  return `${cleaned.slice(0, dot + 1)}${cleaned.slice(dot + 1).replace(/\./g, '')}`
+}
+
 export function lineMeta(line) {
   return [line.variation, ...(line.choices || []), ...(line.addons || [])].filter(Boolean).join(' · ')
 }
@@ -105,15 +115,16 @@ export function typeLabel(type) {
 
 export function prepLabel(status) {
   const labels = {
-    new: 'New',
+    new: 'Received',
+    received: 'Received',
     preparing: 'Preparing',
-    ready: 'Ready',
+    ready: 'Preparing',
     dispatched: 'Dispatched',
     cancelled: 'Cancelled',
-    PENDING: 'New',
-    RECEIVED: 'New',
+    PENDING: 'Received',
+    RECEIVED: 'Received',
     PREPARING: 'Preparing',
-    READY: 'Ready',
+    READY: 'Preparing',
     DISPATCHED: 'Dispatched',
     CANCELLED: 'Cancelled',
   }

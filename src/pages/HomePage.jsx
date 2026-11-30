@@ -13,14 +13,14 @@ import CheckoutModal from '../components/home/CheckoutModal'
 import FoodImage from '../components/ui/FoodImage'
 
 export default function HomePage() {
-  const { cart, addLine, updateLine, recentIds, products, productById, user, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent, menuLoading } = usePos()
+  const { cart, addLine, updateLine, recentIds, products, productById, user, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, menuLoading } = usePos()
   const [category, setCategory] = useState('all')
   const [query, setQuery] = useState('')
   const [editor, setEditor] = useState(null)
   const [checkout, setCheckout] = useState(false)
   const [cartOpen, setCartOpen] = useState(false)
   const selectedPayment = paymentTypes.find((item) => item.id === cart.paymentTypeId)
-  const totals = summarize(cart, resolveTaxPercent(selectedPayment, { cashTaxPercent, cardTaxPercent, method: selectedPayment?.kind }), taxInclusive)
+  const totals = summarize(cart, resolveTaxPercent(selectedPayment, { cashTaxPercent, cardTaxPercent, method: selectedPayment?.kind }), taxInclusive, { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 })
   const featured = products.find((product) => product.featured)
 
   const visible = useMemo(() => {

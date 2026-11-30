@@ -1,14 +1,13 @@
 import { Link } from 'react-router-dom'
-import { BarChart3, Bike, Clock3, Landmark, Receipt, Settings, Wallet } from 'lucide-react'
+import { BarChart3, Bike, Landmark, Receipt, Settings, Wallet } from 'lucide-react'
 import { usePos } from '../context/PosContext'
 import { orderLabel, pkr } from '../utils/format'
 
 const tiles = [
   { to: '/history', title: 'History', copy: 'Earlier tickets', icon: Receipt },
   { to: '/riders', title: 'Riders', copy: 'Who is out', icon: Bike },
-  { to: '/stats', title: 'Stats', copy: 'This service', icon: BarChart3 },
-  { to: '/expenses', title: 'Expenses', copy: 'Drawer payouts', icon: Wallet },
-  { to: '/shifts', title: 'Shifts', copy: 'Floor and breaks', icon: Clock3 },
+  { to: '/stats', title: 'Stats', copy: 'Sales and menu', icon: BarChart3 },
+  { to: '/expenses', title: 'Expenses', copy: 'Costs in a date range', icon: Wallet },
   { to: '/cash', title: 'Cash closing', copy: 'Count the drawer', icon: Landmark },
   { to: '/settings', title: 'Layout', copy: 'Classic or light', icon: Settings },
 ]

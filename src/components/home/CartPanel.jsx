@@ -3,9 +3,9 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Bike, Minus, Pencil, Plus, ShoppingBag, Trash2, UtensilsCrossed, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { isTableLocked } from '../../api'
+import DeliveryRadius from '../DeliveryRadius'
 import { usePos, resolveTaxPercent, summarize } from '../../context/PosContext'
-import { DELIVERY_FEE } from '../../data/catalog'
-import { lineMeta, pkr } from '../../utils/format'
+import { lineMeta, numericText, pkr } from '../../utils/format'
 import FoodImage from '../ui/FoodImage'
 import DealLines from '../ui/DealLines'
 
@@ -19,10 +19,12 @@ const icons = {
 
 export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
   const navigate = useNavigate()
-  const { cart, updateCart, setOrderType, setQty, removeLine, clearCart, riders, tables, waiters, zones, orderTypes, orderChannel, toast, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent, orders, editingOrder, saveEditedOrder, cancelEditOrder } = usePos()
+  const { cart, updateCart, setOrderType, setQty, removeLine, clearCart, riders, tables, waiters, zones, orderTypes, orderChannel, toast, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, orders, editingOrder, saveEditedOrder, cancelEditOrder } = usePos()
   const serviceTypes = orderTypes
   const selectedPayment = paymentTypes.find((item) => item.id === cart.paymentTypeId)
-  const totals = summarize(cart, resolveTaxPercent(selectedPayment, { cashTaxPercent, cardTaxPercent, method: selectedPayment?.kind }), taxInclusive)
+  const fees = { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 }
+  const deliveryLike = ['delivery', 'foodpanda', 'bite'].includes(orderChannel)
+  const totals = summarize(cart, resolveTaxPercent(selectedPayment, { cashTaxPercent, cardTaxPercent, method: selectedPayment?.kind }), taxInclusive, fees)
   const [confirmClear, setConfirmClear] = useState(false)
   const editing = Boolean(editingOrder?.id)
 
@@ -114,6 +116,10 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
               <Field label="Guest name" value={cart.customer} onChange={(customer) => updateCart({ customer })} placeholder="Required" />
               <Field label="Phone" value={cart.phone} onChange={(phone) => updateCart({ phone })} placeholder="Required" />
               <Field label="Address" value={cart.address} onChange={(address) => updateCart({ address })} placeholder="House, street, area" />
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Latitude" value={cart.addressLat ?? ''} onChange={(addressLat) => updateCart({ addressLat })} placeholder="31.47" />
+                <Field label="Longitude" value={cart.addressLng ?? ''} onChange={(addressLng) => updateCart({ addressLng })} placeholder="74.40" />
+              </div>
               <ChipRow label="Zone" options={zones} value={cart.zoneId} onChange={(zoneId) => updateCart({ zoneId })} />
               <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                 Rider
@@ -137,6 +143,11 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
             <motion.div key="platform" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-2">
               <Field label="Platform order no." value={cart.externalRef} onChange={(externalRef) => updateCart({ externalRef })} placeholder={orderChannel === 'bite' ? 'BT-00000' : 'FP-00000'} />
               <Field label="Guest name" value={cart.customer} onChange={(customer) => updateCart({ customer })} placeholder="From the ticket" />
+              <Field label="Address" value={cart.address} onChange={(address) => updateCart({ address })} placeholder="Drop-off address" />
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Latitude" value={cart.addressLat ?? ''} onChange={(addressLat) => updateCart({ addressLat })} placeholder="31.47" />
+                <Field label="Longitude" value={cart.addressLng ?? ''} onChange={(addressLng) => updateCart({ addressLng })} placeholder="74.40" />
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -173,10 +184,11 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
         <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
           Discount
           <input
-            type="number"
-            min="0"
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
             value={cart.discount}
-            onChange={(event) => updateCart({ discount: Number(event.target.value) })}
+            onChange={(event) => updateCart({ discount: numericText(event.target.value) })}
             className="mt-1 h-11 w-full rounded-2xl border border-line bg-bg px-3 text-sm font-semibold text-ink"
           />
         </label>
@@ -184,24 +196,27 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
           <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
             Service
             <input
-              type="number"
-              min="0"
-              value={cart.serviceCharge || 0}
-              onChange={(event) => updateCart({ serviceCharge: Math.max(0, Number(event.target.value) || 0) })}
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              value={cart.serviceCharge == null || cart.serviceCharge === '' ? serviceFee : cart.serviceCharge}
+              onChange={(event) => updateCart({ serviceCharge: numericText(event.target.value) })}
               className="mt-1 h-11 w-full rounded-2xl border border-line bg-bg px-3 text-sm font-semibold text-ink"
             />
           </label>
           <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
             Delivery
             <input
-              type="number"
-              min="0"
-              value={cart.deliveryCharge == null || cart.deliveryCharge === '' ? (orderChannel === 'delivery' ? DELIVERY_FEE : 0) : cart.deliveryCharge}
-              onChange={(event) => updateCart({ deliveryCharge: Math.max(0, Number(event.target.value) || 0) })}
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              value={cart.deliveryCharge == null || cart.deliveryCharge === '' ? (deliveryLike && !fees.hasTiers ? deliveryFee : '') : cart.deliveryCharge}
+              onChange={(event) => updateCart({ deliveryCharge: numericText(event.target.value) })}
               className="mt-1 h-11 w-full rounded-2xl border border-line bg-bg px-3 text-sm font-semibold text-ink"
             />
           </label>
         </div>
+        <DeliveryRadius />
       </div>
 
       <div className="m-3 rounded-[28px] bg-nav p-4 text-white shadow-dock">

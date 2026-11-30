@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react'
 import { Banknote, Check, CreditCard, Smartphone, Wallet, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { resolveTaxPercent, summarize, usePos } from '../../context/PosContext'
-import { lineMeta, orderLabel, pkr } from '../../utils/format'
-import { INVOICE_TYPES, printInvoice } from '../../utils/printInvoice'
+import { lineMeta, numericText, orderLabel, pkr } from '../../utils/format'
+import { INVOICE_TYPES, preparePrintWindow, printInvoice } from '../../utils/printInvoice'
 import Overlay from '../ui/Overlay'
 import DealLines from '../ui/DealLines'
 
@@ -11,7 +11,7 @@ const quickCash = [1000, 2000, 5000]
 
 export default function CheckoutModal({ onClose }) {
   const navigate = useNavigate()
-  const { cart, placeOrder, paymentTypes, updateCart, taxInclusive, cashTaxPercent, cardTaxPercent, orderChannel, user, branchLabel, toast, editingOrder, productById } = usePos()
+  const { cart, placeOrder, paymentTypes, updateCart, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, orderChannel, user, branchLabel, toast, editingOrder, productById } = usePos()
   const editing = Boolean(editingOrder?.id)
   const selectedPayment = paymentTypes.find((item) => item.id === cart.paymentTypeId)
     || paymentTypes.find((item) => item.kind === (paymentTypes[0]?.kind))
@@ -25,6 +25,7 @@ export default function CheckoutModal({ onClose }) {
     cart,
     resolveTaxPercent(activePayment, { cashTaxPercent, cardTaxPercent, method: activePayment?.kind || method }),
     taxInclusive,
+    { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 },
   )
   const [received, setReceived] = useState(String(totals.total))
   const [cashPart, setCashPart] = useState('')
@@ -87,10 +88,32 @@ export default function CheckoutModal({ onClose }) {
       cardAmount: method === 'card' ? totals.total : method === 'mixed' ? cardNum : 0,
       balance: method === 'credit' ? Math.max(0, totals.total - receivedNum) : 0,
     }
+    let kitchenWindow = null
+    if (!editing) {
+      try {
+        kitchenWindow = preparePrintWindow()
+      } catch (error) {
+        toast(error.message || 'Allow pop-ups to print the kitchen ticket', 'bad')
+        return
+      }
+    }
     setBusy(true)
     try {
       const wasEditing = editing
       const order = await placeOrder({ ...payment, wallet, txn })
+      if (kitchenWindow) {
+        try {
+          printInvoice('kitchen', order, {
+            user,
+            branchLabel,
+            restaurant: user?.restaurant || {},
+            productById,
+          }, kitchenWindow)
+        } catch (error) {
+          kitchenWindow.close()
+          toast(error.message || 'Could not print the kitchen ticket', 'bad')
+        }
+      }
       if (wasEditing) {
         onClose?.()
         navigate('/orders')
@@ -98,6 +121,7 @@ export default function CheckoutModal({ onClose }) {
       }
       setDone({ ...order, change, wallet, txn, creditName })
     } catch (error) {
+      kitchenWindow?.close()
       setError(error.message || 'The order did not reach Orra')
     } finally {
       setBusy(false)
@@ -214,7 +238,7 @@ export default function CheckoutModal({ onClose }) {
           <div className="mt-4 space-y-3">
             {(method === 'cash' || method === 'credit') && (
               <>
-                <Field label={method === 'cash' ? 'Amount received' : 'Amount received now'} value={received} onChange={setReceived} />
+                <Field label={method === 'cash' ? 'Amount received' : 'Amount received now'} value={received} onChange={(next) => setReceived(numericText(next))} />
                 {method === 'cash' && (
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => setReceived(String(totals.total))} className="rounded-full bg-soft px-3 py-2 text-xs font-bold">Exact</button>
@@ -227,8 +251,8 @@ export default function CheckoutModal({ onClose }) {
             )}
             {method === 'mixed' && (
               <div className="grid grid-cols-2 gap-2">
-                <Field label="Cash" value={cashPart} onChange={setCashPart} />
-                <Field label="Card" value={cardPart} onChange={setCardPart} />
+                <Field label="Cash" value={cashPart} onChange={(next) => setCashPart(numericText(next))} />
+                <Field label="Card" value={cardPart} onChange={(next) => setCardPart(numericText(next))} />
               </div>
             )}
             {(method === 'easypaisa' || method === 'jazzcash') && (

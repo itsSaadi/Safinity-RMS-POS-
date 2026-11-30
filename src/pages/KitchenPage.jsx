@@ -2,12 +2,19 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Bell } from 'lucide-react'
 import { usePos } from '../context/PosContext'
-import { elapsedLabel, lineMeta, orderLabel, typeLabel } from '../utils/format'
+import { elapsedLabel, lineMeta, orderLabel, prepLabel, typeLabel } from '../utils/format'
 import DealLines from '../components/ui/DealLines'
 
 const columns = [
-  { id: 'cooking', title: 'In kitchen', action: 'Ready', next: 'ready', drop: 'preparing', match: (status) => status === 'new' || status === 'preparing', wash: 'bg-amber-100/80 dark:bg-amber-500/10', count: 'bg-amber-500 text-white' },
-  { id: 'ready', title: 'Ready', action: 'Dispatch', next: 'dispatched', drop: 'ready', match: (status) => status === 'ready', wash: 'bg-emerald-100/90 dark:bg-emerald-500/10', count: 'bg-emerald-600 text-white' },
+  {
+    id: 'received',
+    title: 'Received',
+    action: 'Dispatch',
+    next: 'dispatched',
+    match: (status) => status !== 'dispatched' && status !== 'cancelled',
+    wash: 'bg-amber-100/80 dark:bg-amber-500/10',
+    count: 'bg-amber-500 text-white',
+  },
 ]
 
 const stations = ['All', 'Grill', 'Hot Kitchen', 'Fryer', 'Cold', 'Pastry', 'Bar']
@@ -98,7 +105,7 @@ export default function KitchenPage() {
   }, [orders])
 
   const lateKey = orders
-    .filter((order) => (order.prepStatus === 'new' || order.prepStatus === 'preparing') && now - order.createdAt > DELAY)
+    .filter((order) => order.prepStatus !== 'dispatched' && order.prepStatus !== 'cancelled' && now - order.createdAt > DELAY)
     .map((order) => order.id)
     .join('|')
 
@@ -129,10 +136,10 @@ export default function KitchenPage() {
     <div className="flex h-full min-h-0 flex-col px-3 py-3 md:px-4" onPointerDown={() => audioContext()}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-orange-500">Kitchen display</p>
-          <h1 className="font-display text-2xl leading-none">The pass</h1>
+          {/* <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-orange-500">Kitchen display</p> */}
+          {/* <h1 className="font-display text-2xl leading-none">The pass</h1> */}
           <p className="mt-1 text-[11px] font-bold text-stone-500">
-            Ready moves it to the pass. Dispatch clears it{ordersLoading ? ' · syncing…' : ''}
+            Dispatch sends the ticket out{ordersLoading ? ' · syncing…' : ''}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -146,10 +153,6 @@ export default function KitchenPage() {
           <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-extrabold ${lateKey ? 'animate-pulse bg-red-600 text-white' : 'bg-stone-100 text-stone-500 dark:bg-white/10 dark:text-stone-300'}`}>
             Late alarm
           </span>
-          <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-extrabold ${ringing ? 'bg-emerald-600 text-white' : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-200'}`}>
-            <Bell size={14} className={ringing ? 'animate-bounce' : ''} />
-            Bell on ready
-          </span>
           <div className="no-scrollbar flex gap-2 overflow-x-auto">
             {stations.map((name) => (
               <button key={name} type="button" onClick={() => setStation(name)} className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold ${station === name ? 'bg-orange-500 text-white' : 'bg-white text-ink shadow-card dark:bg-white/10 dark:text-white'}`}>
@@ -159,7 +162,7 @@ export default function KitchenPage() {
           </div>
         </div>
       </div>
-      <div className="mt-3 grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto pb-20 md:grid-cols-2 md:overflow-hidden">
+      <div className="mt-3 grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto pb-20 md:overflow-hidden">
         {board.map((column) => (
           <section
             key={column.id}
@@ -175,7 +178,7 @@ export default function KitchenPage() {
               setDragId(null)
               if (id && column.drop) setPrepStatus(id, column.drop)
             }}
-            className={`flex min-h-[220px] flex-col rounded-2xl p-2 xl:min-h-0 ${column.wash} ${overColumn === column.id ? 'ring-2 ring-orange-500' : column.id === 'ready' && ringing ? 'ring-2 ring-emerald-500' : ''}`}
+            className={`flex min-h-[220px] flex-col rounded-2xl p-2 xl:min-h-0 ${column.wash} ${overColumn === column.id ? 'ring-2 ring-orange-500' : ''}`}
           >
             <div className="flex items-center justify-between px-2 py-2">
               <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-[0.14em]">
@@ -220,7 +223,7 @@ export default function KitchenPage() {
 
 function Ticket({ order, now, station, action, onAdvance, onItem, dragging, onDragStart, onDragEnd }) {
   const { productById } = usePos()
-  const late = (order.prepStatus === 'new' || order.prepStatus === 'preparing') && now - order.createdAt > DELAY
+  const late = order.prepStatus !== 'dispatched' && order.prepStatus !== 'cancelled' && now - order.createdAt > DELAY
   const items = station === 'All' ? order.items : order.items.filter((item) => item.station === station)
   const buttonTone = action === 'Dispatch' ? 'bg-[#16a34a]' : 'bg-[#fff4d6] !text-[#b45309]'
   return (
@@ -245,6 +248,8 @@ function Ticket({ order, now, station, action, onAdvance, onItem, dragging, onDr
         </p>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-1">
+        <span className="text-[10px] font-extrabold uppercase tracking-wide text-orange-700 dark:text-orange-200">{prepLabel(order.prepStatus)}</span>
+        {order.offline && <span className="text-[10px] font-extrabold uppercase tracking-wide text-[#b45309]">Waiting to send</span>}
         <span className="text-[10px] font-extrabold uppercase tracking-wide text-orange-700 dark:text-orange-200">{typeLabel(order.type)}</span>
         {order.table && <span className="text-[10px] font-bold uppercase text-stone-500">{order.table}</span>}
         {late && <span className="text-[10px] font-extrabold uppercase text-red-600">Late</span>}

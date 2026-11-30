@@ -1,138 +1,398 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Pencil, Trash2 } from 'lucide-react'
+import { asList, createExpense, deleteExpense, fetchExpenses, fetchMenuConsumed, fetchSalesReport, updateExpense } from '../api'
 import { usePos } from '../context/PosContext'
-import { pkr } from '../utils/format'
+import { numericText, pkr, typeLabel } from '../utils/format'
 import DeskHeader from '../components/layout/DeskHeader'
 
-export function StatsPage() {
-  const { orders, orderTypes } = usePos()
-  const stats = useMemo(() => {
-    const paid = orders.filter((order) => order.paymentStatus === 'paid' || order.paymentStatus === 'partial')
-    const revenue = paid.reduce((sum, order) => sum + (order.paymentStatus === 'partial' ? order.received : order.amount), 0)
-    const avg = orders.length ? Math.round(orders.reduce((sum, order) => sum + order.amount, 0) / orders.length) : 0
-    const types = orderTypes.map((item) => ({
-      type: item.code,
-      label: item.label,
-      count: orders.filter((order) => order.type === item.code || order.type === item.channel).length,
-    }))
-    const max = Math.max(1, ...types.map((item) => item.count))
-    const dishes = {}
-    orders.forEach((order) => {
-      order.items.forEach((item) => {
-        dishes[item.name] = (dishes[item.name] || 0) + item.qty
-      })
-    })
-    const top = Object.entries(dishes).sort((a, b) => b[1] - a[1]).slice(0, 5)
-    return { revenue, avg, types, max, top, open: orders.filter((order) => order.prepStatus !== 'dispatched').length }
-  }, [orders, orderTypes])
+function ymd(date) {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
 
+function rangeFor(preset) {
+  const now = new Date()
+  const end = ymd(now)
+  if (preset === 'week') {
+    const start = new Date(now)
+    const day = start.getDay()
+    start.setDate(start.getDate() - (day === 0 ? 6 : day - 1))
+    return { from: ymd(start), to: end }
+  }
+  if (preset === 'month') return { from: ymd(new Date(now.getFullYear(), now.getMonth(), 1)), to: end }
+  return { from: end, to: end }
+}
+
+function DateRange({ preset, from, to, onPreset, onFrom, onTo }) {
   return (
-    <div className="h-full overflow-y-auto px-4 py-5 pb-24 md:px-8">
-      <DeskHeader kicker="More" title="Tonight" />
-      <div className="mt-5 grid gap-3 sm:grid-cols-3">
-        <Tile label="Collected" value={pkr(stats.revenue)} />
-        <Tile label="Tickets" value={String(orders.length)} />
-        <Tile label="Still on the pass" value={String(stats.open)} />
-      </div>
-      <div className="mt-4 grid gap-3 lg:grid-cols-2">
-        <section className="rounded-[28px] bg-surface p-5 shadow-card">
-          <h2 className="font-extrabold">Order mix</h2>
-          <div className="mt-4 space-y-3">
-            {stats.types.map((item) => (
-              <div key={item.type}>
-                <div className="mb-1 flex justify-between text-sm font-semibold">
-                  <span>{item.label || item.type}</span>
-                  <span>{item.count}</span>
-                </div>
-                <div className="h-2 rounded-full bg-soft">
-                  <div className="h-2 rounded-full bg-orange-500" style={{ width: `${(item.count / stats.max) * 100}%` }} />
-                </div>
-              </div>
-            ))}
-          </div>
-          <p className="mt-4 text-sm text-muted">Average ticket {pkr(stats.avg)}</p>
-        </section>
-        <section className="rounded-[28px] bg-surface p-5 shadow-card">
-          <h2 className="font-extrabold">Most plated</h2>
-          <ol className="mt-4 space-y-3">
-            {stats.top.map(([name, qty], index) => (
-              <li key={name} className="flex items-center justify-between">
-                <span className="font-semibold"><span className="mr-3 text-muted">{index + 1}</span>{name}</span>
-                <span className="font-extrabold">{qty}</span>
-              </li>
-            ))}
-          </ol>
-        </section>
-      </div>
+    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+      {['today', 'week', 'month'].map((id) => (
+        <button
+          key={id}
+          type="button"
+          onClick={() => onPreset(id)}
+          className={`h-8 rounded-full px-3 text-xs font-semibold capitalize ${preset === id ? 'bg-[#1e293b] text-white' : 'bg-white text-[#334155]'}`}
+        >
+          {id === 'today' ? 'Today' : id === 'week' ? 'This week' : 'This month'}
+        </button>
+      ))}
+      <input type="date" value={from} onChange={(event) => onFrom(event.target.value)} className="h-8 rounded-full border border-line bg-white px-2 text-xs font-semibold" />
+      <span className="text-xs text-muted">to</span>
+      <input type="date" value={to} onChange={(event) => onTo(event.target.value)} className="h-8 rounded-full border border-line bg-white px-2 text-xs font-semibold" />
     </div>
   )
 }
 
-function Tile({ label, value }) {
+function useDateRange() {
+  const initial = rangeFor('today')
+  const [preset, setPreset] = useState('today')
+  const [from, setFrom] = useState(initial.from)
+  const [to, setTo] = useState(initial.to)
+  const choose = (id) => {
+    const next = rangeFor(id)
+    setPreset(id)
+    setFrom(next.from)
+    setTo(next.to)
+  }
+  return {
+    preset,
+    from,
+    to,
+    setFrom: (value) => { setPreset('custom'); setFrom(value) },
+    setTo: (value) => { setPreset('custom'); setTo(value) },
+    choose,
+  }
+}
+
+const fieldClass = 'h-9 w-full rounded-xl border border-line bg-white px-2.5 text-sm font-medium text-ink outline-none focus:border-[#1e293b]'
+
+export function StatsPage() {
+  const { branchId, toast, can } = usePos()
+  const range = useDateRange()
+  const [tab, setTab] = useState('days')
+  const [sales, setSales] = useState(null)
+  const [menu, setMenu] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const allowed = can('report:read')
+
+  useEffect(() => {
+    if (!branchId || !allowed || !range.from || !range.to || range.from > range.to) return undefined
+    let stop = false
+    setLoading(true)
+    Promise.all([
+      fetchSalesReport({ branchId, from: range.from, to: range.to }),
+      fetchMenuConsumed({ branchId, from: range.from, to: range.to }),
+    ]).then(([salesPayload, menuPayload]) => {
+      if (stop) return
+      setSales(salesPayload || null)
+      setMenu(menuPayload || null)
+    }).catch((error) => {
+      if (stop) return
+      setSales(null)
+      setMenu(null)
+      toast(error.message || 'Could not load the report', 'bad')
+    }).finally(() => {
+      if (!stop) setLoading(false)
+    })
+    return () => { stop = true }
+  }, [branchId, allowed, range.from, range.to])
+
+  const summary = sales?.summary || {}
+  const maxDay = Math.max(1, ...(sales?.byDay || []).map((row) => Number(row.sales) || 0))
+  const menuRows = tab === 'variations' ? (menu?.variations || []) : (menu?.items || [])
+
   return (
-    <article className="rounded-[28px] bg-nav p-5 text-white">
-      <p className="text-xs uppercase tracking-[0.16em] text-white/50">{label}</p>
-      <p className="mt-2 font-display text-2xl">{value}</p>
+    <div className="h-full overflow-y-auto px-4 py-4 pb-24 md:px-6">
+      <DeskHeader compact kicker="More" title="Stats" />
+      <DateRange preset={range.preset} from={range.from} to={range.to} onPreset={range.choose} onFrom={range.setFrom} onTo={range.setTo} />
+      {!branchId && <p className="mt-4 text-sm text-muted">Select a branch first.</p>}
+      {branchId && !allowed && <p className="mt-4 text-sm text-muted">This account cannot view reports.</p>}
+      {allowed && branchId && (
+        <>
+          <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
+            <Metric label="Gross sales" value={pkr(summary.grossSales)} />
+            <Metric label="Expenses" value={pkr(summary.expenses)} />
+            <Metric label="Net sales" value={pkr(summary.netSales)} emphasis />
+            <Metric label="Orders" value={String(summary.orderCount || 0)} hint={summary.collected != null ? `${pkr(summary.collected)} collected` : ''} />
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1">
+            {[
+              ['days', 'By day'],
+              ['types', 'Order type'],
+              ['payments', 'Payment'],
+              ['menu', 'Menu'],
+              ['variations', 'Variations'],
+            ].map(([id, label]) => (
+              <button key={id} type="button" onClick={() => setTab(id)} className={`h-8 rounded-full px-3 text-xs font-semibold ${tab === id ? 'bg-[#1e293b] text-white' : 'bg-white text-[#334155]'}`}>
+                {label}
+              </button>
+            ))}
+            {loading && <span className="self-center text-[11px] text-muted">Loading…</span>}
+          </div>
+          <section className="mt-2 overflow-hidden rounded-2xl border border-line bg-white">
+            {tab === 'days' && <DayList rows={sales?.byDay || []} max={maxDay} />}
+            {tab === 'types' && <SimpleList rows={sales?.byOrderType || []} name={(row) => typeLabel(row.orderType)} qty={(row) => row.orderCount} amount={(row) => row.sales} />}
+            {tab === 'payments' && <SimpleList rows={sales?.byPaymentType || []} name={(row) => row.paymentTypeName || 'Payment'} qty={(row) => row.orderCount} amount={(row) => row.collected ?? row.sales} />}
+            {(tab === 'menu' || tab === 'variations') && (
+              <MenuList rows={menuRows} summary={menu?.summary} variation={tab === 'variations'} />
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  )
+}
+
+function Metric({ label, value, hint, emphasis }) {
+  return (
+    <article className={`rounded-2xl border px-3 py-2.5 ${emphasis ? 'border-[#86efac] bg-[#f0fdf4]' : 'border-line bg-white'}`}>
+      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</p>
+      <p className={`mt-0.5 text-base font-semibold leading-none ${emphasis ? 'text-[#166534]' : 'text-ink'}`}>{value}</p>
+      {hint && <p className="mt-1 text-[11px] text-muted">{hint}</p>}
     </article>
   )
 }
 
-export function ExpensesPage() {
-  const { expenses, addExpense } = usePos()
-  const [category, setCategory] = useState('Petty cash')
-  const [note, setNote] = useState('')
-  const [amount, setAmount] = useState('')
-  const [method, setMethod] = useState('cash')
-  const total = expenses.reduce((sum, item) => sum + item.amount, 0)
-
+function DayList({ rows, max }) {
+  if (!rows.length) return <Empty />
   return (
-    <div className="h-full overflow-y-auto px-4 py-5 pb-24 md:px-8">
-      <DeskHeader kicker="More" title="Expenses" />
-      <form
-        className="mt-5 grid gap-2 rounded-[28px] bg-surface p-4 shadow-card md:grid-cols-5"
-        onSubmit={(event) => {
-          event.preventDefault()
-          const value = Number(amount)
-          if (!value || value < 0) return
-          addExpense({ category, note: note || category, amount: value, method })
-          setNote('')
-          setAmount('')
-        }}
-      >
-        <select value={category} onChange={(event) => setCategory(event.target.value)} className="h-12 rounded-2xl border border-line bg-bg px-3 text-sm font-semibold">
-          {['Petty cash', 'Ice', 'Utilities', 'Staff meal', 'Repair'].map((item) => <option key={item}>{item}</option>)}
-        </select>
-        <input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Note" className="h-12 rounded-2xl border border-line bg-bg px-3 text-sm font-semibold md:col-span-2" />
-        <input value={amount} onChange={(event) => setAmount(event.target.value)} type="number" min="1" placeholder="Amount" className="h-12 rounded-2xl border border-line bg-bg px-3 text-sm font-semibold" required />
-        <button className="h-12 rounded-2xl bg-orange-500 font-extrabold text-white">Add {method}</button>
-        <div className="md:col-span-5 flex gap-2">
-          {['cash', 'card'].map((item) => (
-            <button key={item} type="button" onClick={() => setMethod(item)} className={`rounded-full px-3 py-1 text-xs font-bold capitalize ${method === item ? 'bg-ink text-white' : 'bg-soft'}`}>{item}</button>
-          ))}
-          <span className="ml-auto text-sm font-bold">Shift expenses {pkr(total)}</span>
-        </div>
-      </form>
-      <div className="mt-4 space-y-2">
-        {expenses.map((expense) => (
-          <article key={expense.id} className="flex items-center justify-between rounded-3xl bg-surface px-4 py-3">
-            <div>
-              <p className="font-extrabold">{expense.category}</p>
-              <p className="text-sm text-muted">{expense.note} · {expense.method}</p>
-            </div>
-            <p className="font-extrabold">{pkr(expense.amount)}</p>
-          </article>
+    <ul>
+      {rows.map((row) => (
+        <li key={row.date} className="flex items-center gap-3 border-b border-line px-3 py-2 last:border-b-0">
+          <span className="w-24 shrink-0 text-xs font-semibold">{row.date}</span>
+          <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[#f1f5f9]">
+            <span className="block h-full rounded-full bg-[#1e293b]" style={{ width: `${((Number(row.sales) || 0) / max) * 100}%` }} />
+          </span>
+          <span className="w-8 text-right text-[11px] text-muted">{row.orderCount}</span>
+          <span className="w-24 text-right text-xs font-semibold">{pkr(row.sales)}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function SimpleList({ rows, name, qty, amount }) {
+  if (!rows.length) return <Empty />
+  return (
+    <ul>
+      {rows.map((row) => (
+        <li key={name(row)} className="flex items-center justify-between gap-3 border-b border-line px-3 py-2 text-sm last:border-b-0">
+          <span className="min-w-0 truncate font-medium">{name(row)}</span>
+          <span className="shrink-0 text-xs text-muted">{qty(row)} orders</span>
+          <span className="w-24 shrink-0 text-right text-xs font-semibold">{pkr(amount(row))}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function MenuList({ rows, summary, variation }) {
+  return (
+    <div>
+      <p className="border-b border-line px-3 py-2 text-[11px] text-muted">
+        {summary?.uniqueItems ?? rows.length} items · {summary?.totalQuantity ?? 0} sold · {pkr(summary?.totalRevenue)}
+      </p>
+      {!rows.length && <Empty />}
+      <ul>
+        {rows.map((row) => (
+          <li key={`${row.menuItemId}-${row.variationId || 'base'}`} className="flex items-center justify-between gap-3 border-b border-line px-3 py-2 last:border-b-0">
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-medium">{row.name}</span>
+              {variation && row.variationName && <span className="block truncate text-[11px] text-muted">{row.variationName}</span>}
+            </span>
+            <span className="shrink-0 text-xs text-muted">{row.quantity}</span>
+            <span className="w-24 shrink-0 text-right text-xs font-semibold">{pkr(row.revenue)}</span>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   )
+}
+
+function Empty() {
+  return <p className="px-3 py-6 text-center text-sm text-muted">Nothing in this range.</p>
+}
+
+const categories = ['Utilities', 'Kitchen', 'Staff', 'Supplies', 'Repair', 'Other']
+
+export function ExpensesPage() {
+  const { branchId, toast, can } = usePos()
+  const range = useDateRange()
+  const [rows, setRows] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [title, setTitle] = useState('')
+  const [category, setCategory] = useState('Utilities')
+  const [amount, setAmount] = useState('')
+  const [notes, setNotes] = useState('')
+  const [expenseDate, setExpenseDate] = useState(range.to)
+  const [editing, setEditing] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const canCreate = can('expense:create')
+  const canUpdate = can('expense:update')
+  const canDelete = can('expense:delete')
+  const canRead = can('expense:read')
+
+  const load = () => {
+    if (!branchId || !canRead || !range.from || !range.to || range.from > range.to) {
+      setRows([])
+      return
+    }
+    setLoading(true)
+    fetchExpenses({ branchId, from: range.from, to: range.to, limit: 200 })
+      .then((payload) => setRows(asList(payload).map(mapExpense)))
+      .catch((error) => {
+        setRows([])
+        toast(error.message || 'Could not load expenses', 'bad')
+      })
+      .finally(() => setLoading(false))
+  }
+
+  useEffect(() => { load() }, [branchId, canRead, range.from, range.to])
+  useEffect(() => { if (!editing) setExpenseDate(range.to) }, [range.to, editing])
+
+  const total = useMemo(() => rows.reduce((sum, row) => sum + row.amount, 0), [rows])
+
+  const save = async (event) => {
+    event.preventDefault()
+    const value = Number(amount)
+    if (!title.trim()) {
+      toast('Add a title', 'warn')
+      return
+    }
+    if (!Number.isFinite(value) || value <= 0) {
+      toast('Enter an amount', 'warn')
+      return
+    }
+    setSaving(true)
+    try {
+      const body = {
+        title: title.trim(),
+        category: category.trim() || 'Other',
+        amount: value,
+        notes: notes.trim() || undefined,
+        expenseDate: expenseDate || range.to,
+      }
+      if (editing) await updateExpense(editing, body)
+      else await createExpense({ ...body, branchId })
+      setTitle('')
+      setAmount('')
+      setNotes('')
+      setEditing(null)
+      toast(editing ? 'Expense updated' : 'Expense added')
+      load()
+    } catch (error) {
+      toast(error.message || 'Could not save the expense', 'bad')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const startEdit = (row) => {
+    setEditing(row.id)
+    setTitle(row.title)
+    setCategory(row.category || 'Other')
+    setAmount(String(row.amount || ''))
+    setNotes(row.notes || '')
+    setExpenseDate(row.expenseDate || range.to)
+  }
+
+  const remove = async (row) => {
+    try {
+      await deleteExpense(row.id)
+      toast('Expense removed')
+      load()
+    } catch (error) {
+      toast(error.message || 'Could not remove the expense', 'bad')
+    }
+  }
+
+  return (
+    <div className="h-full overflow-y-auto px-4 py-4 pb-24 md:px-6">
+      <DeskHeader compact kicker="More" title="Expenses" action={<span className="text-sm font-semibold">{pkr(total)}</span>} />
+      <DateRange preset={range.preset} from={range.from} to={range.to} onPreset={range.choose} onFrom={range.setFrom} onTo={range.setTo} />
+      {!branchId && <p className="mt-4 text-sm text-muted">Select a branch first.</p>}
+      {branchId && !canRead && <p className="mt-4 text-sm text-muted">This account cannot view expenses.</p>}
+      {branchId && canCreate && (
+        <form onSubmit={save} className="mt-3 grid grid-cols-2 gap-2 rounded-2xl border border-line bg-white p-2.5 sm:grid-cols-6">
+          <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Title" className={`${fieldClass} sm:col-span-2`} required />
+          <input value={category} onChange={(event) => setCategory(event.target.value)} list="expense-categories" placeholder="Category" className={fieldClass} />
+          <datalist id="expense-categories">
+            {categories.map((item) => <option key={item} value={item} />)}
+          </datalist>
+          <input value={amount} onChange={(event) => setAmount(numericText(event.target.value))} inputMode="decimal" autoComplete="off" placeholder="Amount" className={fieldClass} required />
+          <input type="date" value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} className={fieldClass} required />
+          <div className="col-span-2 flex gap-1.5 sm:col-span-1">
+            <button type="submit" disabled={saving} className="h-9 flex-1 rounded-xl bg-[#1e293b] text-xs font-semibold text-white disabled:opacity-60">
+              {saving ? 'Saving…' : editing ? 'Update' : 'Add'}
+            </button>
+            {editing && (
+              <button type="button" onClick={() => { setEditing(null); setTitle(''); setAmount(''); setNotes('') }} className="h-9 rounded-xl bg-[#f1f5f9] px-2 text-xs font-semibold">
+                Cancel
+              </button>
+            )}
+          </div>
+          <input value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Notes, optional" className={`${fieldClass} col-span-2 sm:col-span-6`} />
+        </form>
+      )}
+      <ul className="mt-2 overflow-hidden rounded-2xl border border-line bg-white">
+        {loading && <li className="px-3 py-4 text-sm text-muted">Loading…</li>}
+        {!loading && !rows.length && canRead && <li className="px-3 py-6 text-center text-sm text-muted">No expenses in this range.</li>}
+        {rows.map((row) => (
+          <li key={row.id} className="flex items-center gap-2 border-b border-line px-3 py-2 last:border-b-0">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold">{row.title}</p>
+              <p className="truncate text-[11px] text-muted">{[row.category, row.expenseDate, row.notes].filter(Boolean).join(' · ')}</p>
+            </div>
+            <p className="shrink-0 text-sm font-semibold">{pkr(row.amount)}</p>
+            {canUpdate && (
+              <button type="button" aria-label="Edit expense" onClick={() => startEdit(row)} className="grid h-8 w-8 place-items-center rounded-lg bg-[#fff4d6] text-[#b45309]">
+                <Pencil size={14} />
+              </button>
+            )}
+            {canDelete && (
+              <button type="button" aria-label="Remove expense" onClick={() => remove(row)} className="grid h-8 w-8 place-items-center rounded-lg bg-[#fee2e2] text-[#b91c1c]">
+                <Trash2 size={14} />
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function mapExpense(row) {
+  return {
+    id: String(row.id || row._id),
+    title: row.title || 'Expense',
+    category: row.category || '',
+    amount: Number(row.amount) || 0,
+    notes: row.notes || '',
+    expenseDate: String(row.expenseDate || row.createdAt || '').slice(0, 10),
+  }
 }
 
 const notes = [5000, 1000, 500, 100, 50, 20, 10]
 
 export function CashPage() {
-  const { orders, expenses, openingFloat, closing, setClosing, toast } = usePos()
+  const { orders, openingFloat, closing, setClosing, toast, branchId } = usePos()
   const [counts, setCounts] = useState(() => Object.fromEntries(notes.map((note) => [note, ''])))
+  const [cashExpenses, setCashExpenses] = useState(0)
   const cashSales = orders.reduce((sum, order) => sum + (order.cashAmount || 0), 0)
-  const cashExpenses = expenses.filter((item) => item.method === 'cash').reduce((sum, item) => sum + item.amount, 0)
+  useEffect(() => {
+    if (!branchId) return undefined
+    const day = ymd(new Date())
+    let stop = false
+    fetchExpenses({ branchId, from: day, to: day })
+      .then((payload) => {
+        if (stop) return
+        setCashExpenses(asList(payload).reduce((sum, row) => sum + (Number(row.amount) || 0), 0))
+      })
+      .catch(() => { if (!stop) setCashExpenses(0) })
+    return () => { stop = true }
+  }, [branchId])
   const expected = openingFloat + cashSales - cashExpenses
   const counted = notes.reduce((sum, note) => sum + note * (Number(counts[note]) || 0), 0)
   const variance = counted - expected
@@ -148,9 +408,11 @@ export function CashPage() {
               <label key={note} className="text-xs font-bold text-muted">
                 Rs {note.toLocaleString('en-PK')}
                 <input
+                  type="text"
                   inputMode="numeric"
+                  autoComplete="off"
                   value={counts[note]}
-                  onChange={(event) => setCounts((current) => ({ ...current, [note]: event.target.value }))}
+                  onChange={(event) => setCounts((current) => ({ ...current, [note]: numericText(event.target.value, { decimal: false }) }))}
                   className="mt-1 h-12 w-full rounded-2xl border border-line bg-bg px-3 text-base font-extrabold text-ink"
                   placeholder="0"
                 />
@@ -171,7 +433,7 @@ export function CashPage() {
             type="button"
             onClick={() => {
               setClosing({ expected, counted, variance, at: Date.now() })
-              toast('Drawer closing saved for this shift')
+              toast('Drawer closing saved')
             }}
             className="mt-4 h-12 w-full rounded-2xl bg-orange-500 font-extrabold"
           >

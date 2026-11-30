@@ -10,7 +10,7 @@ import HomePage from './pages/HomePage'
 import OrdersPage from './pages/OrdersPage'
 import KitchenPage from './pages/KitchenPage'
 import MorePage from './pages/MorePage'
-import RidersPage, { ShiftPage } from './pages/PeoplePages'
+import RidersPage from './pages/PeoplePages'
 import { CashPage, ExpensesPage, StatsPage } from './pages/DeskPages'
 import SettingsPage from './pages/SettingsPage'
 import CollectPayment from './components/orders/CollectPayment'
@@ -71,7 +71,6 @@ function ShiftGate() {
             <Route path="riders" element={<RidersPage />} />
             <Route path="stats" element={<StatsPage />} />
             <Route path="expenses" element={<ExpensesPage />} />
-            <Route path="shifts" element={<ShiftPage />} />
             <Route path="cash" element={<CashPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

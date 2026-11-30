@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { Bell, ChefHat, ClipboardList, Home, LayoutGrid, LogOut, MapPin, Maximize2, Minimize2, Moon, RefreshCw, Sun, Wifi } from 'lucide-react'
+import { Bell, ChefHat, ClipboardList, Home, LayoutGrid, LogOut, MapPin, Maximize2, Minimize2, Moon, RefreshCw, Sun } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { employee, restaurant } from '../../data/catalog'
 import { notifications } from '../../data/seed'
+import OfflineToggle from '../OfflineToggle'
 import { usePos } from '../../context/PosContext'
 import { useLayout } from '../../layoutPref'
 import { formatClock, formatDate } from '../../utils/format'
@@ -15,7 +16,7 @@ const links = [
   { to: '/more', label: 'More', icon: LayoutGrid },
 ]
 
-const morePaths = ['/more', '/history', '/riders', '/stats', '/expenses', '/shifts', '/cash', '/settings']
+const morePaths = ['/more', '/history', '/riders', '/stats', '/expenses', '/cash', '/settings']
 
 function linkActive(path, link) {
   if (link.to === '/more') return morePaths.includes(path)
@@ -87,13 +88,7 @@ export default function TopBar() {
           <p className="text-sm font-semibold">{formatClock(now)}</p>
           <p className={`text-[11px] ${lightBar ? 'text-muted' : 'text-white/50'}`}>{formatDate(now)}</p>
         </div>
-        <span className={`hidden rounded-full px-3 py-1.5 text-xs font-bold md:inline-flex ${lightBar ? 'bg-orange-500/10 text-orange-700' : 'bg-orange-500/15 text-orange-300'}`}>
-          {employee.shift} shift
-        </span>
-        <span className="hidden items-center gap-2 rounded-full px-2 text-xs font-semibold text-emerald-300 md:inline-flex">
-          <Wifi size={15} />
-          Ready
-        </span>
+        <OfflineToggle compact />
         <IconButton light={lightBar} label="Refresh menu" onClick={() => refreshDesk()} disabled={refreshing}>
           <RefreshCw size={18} className={refreshing ? 'animate-spin' : ''} />
         </IconButton>
@@ -137,9 +132,7 @@ export default function TopBar() {
               <p className="font-display text-2xl">{person}</p>
               <p className="text-sm text-muted">{role} · {restaurant.counter}</p>
               <div className="mt-4 rounded-2xl bg-soft px-4 py-3 text-sm">
-                <p className="font-semibold">{employee.shift} shift</p>
-                <p className="text-muted">{employee.hours}</p>
-                <p className="mt-1 text-muted">{branchLabel || restaurant.branch}, {restaurant.city}</p>
+                <p className="text-muted">{branchLabel || restaurant.branch}, {restaurant.city}</p>
               </div>
               <button
                 type="button"

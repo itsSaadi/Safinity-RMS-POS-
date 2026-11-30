@@ -239,7 +239,7 @@ export function isTableLocked(table, { orders = [], allowTableId = '' } = {}) {
     if (apiStatus === 'CANCELLED' || apiStatus === 'READY' || apiStatus === 'DISPATCHED') return false
     if (TABLE_HOLD_STATUSES.has(apiStatus)) return true
     const prep = String(order.prepStatus || '').toLowerCase()
-    return prep === 'new' || prep === 'preparing'
+    return prep === 'new' || prep === 'received' || prep === 'preparing'
   })
 }
 
@@ -257,6 +257,62 @@ export async function fetchRiders(branchId, restaurantId) {
 
 export async function fetchPaymentTypes(branchId, restaurantId) {
   return api(`/payment-types?${branchQuery(branchId, restaurantId)}`)
+}
+
+export async function fetchExpenses({ branchId, from, to, search, category, limit = 100 } = {}) {
+  const query = new URLSearchParams({ branchId: String(branchId), isActive: 'true', limit: String(limit) })
+  if (from) query.set('from', from)
+  if (to) query.set('to', to)
+  if (search) query.set('search', search)
+  if (category) query.set('category', category)
+  return api(`/expenses?${query}`)
+}
+
+export async function createExpense(body) {
+  return api('/expenses', { method: 'POST', body: JSON.stringify(body) })
+}
+
+export async function updateExpense(id, body) {
+  return api(`/expenses/${id}`, { method: 'PATCH', body: JSON.stringify(body) })
+}
+
+export async function deleteExpense(id) {
+  return api(`/expenses/${id}`, { method: 'DELETE' })
+}
+
+export async function fetchSalesReport({ branchId, from, to }) {
+  const query = new URLSearchParams({ branchId: String(branchId), from, to })
+  return api(`/reports/sales?${query}`)
+}
+
+export async function fetchMenuConsumed({ branchId, from, to }) {
+  const query = new URLSearchParams({ branchId: String(branchId), from, to })
+  return api(`/reports/menu-consumed?${query}`)
+}
+
+export async function fetchDeliveryCharges(branchId, restaurantId) {
+  return api(`/delivery-charges?${branchQuery(branchId, restaurantId)}`)
+}
+
+export async function quoteDeliveryCharge({ branchId, distanceKm, lat, lng } = {}) {
+  const query = new URLSearchParams({ branchId: String(branchId) })
+  if (distanceKm != null && distanceKm !== '') query.set('distanceKm', String(distanceKm))
+  if (lat != null && lat !== '') query.set('lat', String(lat))
+  if (lng != null && lng !== '') query.set('lng', String(lng))
+  return api(`/delivery-charges/quote?${query}`)
+}
+
+export function mapDeliveryCharges(rows = []) {
+  return asList(rows)
+    .map((row) => ({
+      id: String(row.id),
+      radiusKm: Number(row.radiusKm) || 0,
+      charge: Number(row.charge) || 0,
+      label: row.label || `Up to ${row.radiusKm} km`,
+      isActive: row.isActive !== false,
+    }))
+    .filter((row) => row.isActive)
+    .sort((a, b) => a.radiusKm - b.radiusKm)
 }
 
 export async function fetchCustomers({ restaurantId, search = '', isActive = true } = {}) {
@@ -337,20 +393,18 @@ export async function cancelOrder(id, body = {}) {
 
 export function apiStatusToPrep(status = '') {
   const key = String(status || '').toUpperCase()
-  if (key === 'PREPARING') return 'preparing'
-  if (key === 'READY') return 'ready'
+  if (key === 'PREPARING' || key === 'READY') return 'preparing'
   if (key === 'DISPATCHED') return 'dispatched'
   if (key === 'CANCELLED') return 'cancelled'
-  return 'new'
+  return 'received'
 }
 
 export function prepToApiStatus(prep = '') {
   const key = String(prep || '').toLowerCase()
-  if (key === 'preparing') return 'PREPARING'
-  if (key === 'ready') return 'READY'
+  if (key === 'preparing' || key === 'ready') return 'PREPARING'
   if (key === 'dispatched') return 'DISPATCHED'
   if (key === 'cancelled') return 'CANCELLED'
-  return 'PENDING'
+  return 'RECEIVED'
 }
 
 export function mapOrder(row, extras = {}) {
@@ -379,6 +433,8 @@ export function mapOrder(row, extras = {}) {
     rider: row.riderName || '',
     riderId: row.riderId ? String(row.riderId) : '',
     address: address.line1 || '',
+    addressLat: address.lat ?? '',
+    addressLng: address.lng ?? '',
     externalRef: address.notes || '',
     paymentStatus,
     paymentMethod: paymentKindFromName(row.paymentTypeName),
@@ -399,6 +455,9 @@ export function mapOrder(row, extras = {}) {
     discountAmount: Number(row.discountAmount) || 0,
     serviceCharge: Number(row.serviceCharge) || 0,
     deliveryCharge: Number(row.deliveryCharge) || 0,
+    deliveryDistanceKm: row.deliveryDistanceKm == null || row.deliveryDistanceKm === '' ? '' : Number(row.deliveryDistanceKm),
+    deliveryRadiusKm: row.deliveryRadiusKm == null || row.deliveryRadiusKm === '' ? '' : Number(row.deliveryRadiusKm),
+    deliveryRadiusChargeId: row.deliveryRadiusChargeId ? String(row.deliveryRadiusChargeId) : '',
     notes: row.notes || '',
     items: (row.items || []).map((item, index) => {
       const choiceMap = {}
@@ -509,6 +568,30 @@ export function mapPaymentTypes(rows = []) {
     tax: Number(row.tax) || 0,
     sortOrder: Number(row.sortOrder) || 0,
   })).sort((a, b) => a.sortOrder - b.sortOrder)
+}
+
+export async function probeNetwork() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false
+  if (!hasSession() && !accessToken) return true
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), 4000)
+  try {
+    if (!accessToken || Date.now() > accessExpiresAt - 30_000) {
+      if (getRefreshToken()) await refreshSession()
+    }
+    if (!accessToken) return false
+    const response = await fetch(`${API}/auth/me`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+    return response.status > 0
+  } catch {
+    return false
+  } finally {
+    window.clearTimeout(timer)
+  }
 }
 
 export async function api(path, options = {}) {

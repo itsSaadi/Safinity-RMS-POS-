@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowLeft, Bell, ChefHat, ClipboardList, LayoutGrid, LogOut, Maximize2, Minimize2, MoreHorizontal, Plus, RefreshCw } from 'lucide-react'
 import { employee, restaurant } from '../data/catalog'
+import OfflineToggle from '../components/OfflineToggle'
 import { usePos } from '../context/PosContext'
 
-export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onShift, onBell, onMenu }) {
-  const { user, staff, refreshDesk, refreshing, signOut, branchLabel } = usePos()
+export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onBell, onMenu }) {
+  const { user, refreshDesk, refreshing, signOut, branchLabel } = usePos()
   const [full, setFull] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const profileRef = useRef(null)
-  const shiftOpen = staff.some((person) => person.status === 'on')
   const person = user?.name || employee.name || 'Cashier'
   const role = user?.role_name || user?.role || employee.role || 'Staff'
   const initials = person
@@ -59,6 +59,7 @@ export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onS
         </button>
       </div>
       <div className="flex items-center gap-2 overflow-x-auto">
+        <OfflineToggle />
         <button
           type="button"
           aria-label="Refresh menu"
@@ -72,10 +73,6 @@ export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onS
         <Pill icon={ClipboardList} label="Today Orders" onClick={onOrders} />
         <Pill icon={ChefHat} label="Kitchen" onClick={onKitchen} />
         <Pill icon={LayoutGrid} label="More" onClick={onMore} />
-        <button type="button" onClick={onShift} className="inline-flex h-12 shrink-0 items-center gap-2 rounded-full border border-[var(--pos-border)] bg-white/80 px-4 text-sm font-medium active:bg-white">
-          <span className={`h-2 w-2 rounded-full ${shiftOpen ? 'bg-[var(--pos-success)]' : 'bg-[var(--pos-muted)]'}`} />
-          Shift open
-        </button>
         <div ref={profileRef} className="relative shrink-0">
           <button
             type="button"
@@ -110,9 +107,7 @@ export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onS
                     </div>
                   </div>
                   <div className="mt-4 rounded-[var(--pos-radius)] bg-[#eef3fb] px-3 py-3 text-sm">
-                    <p className="font-semibold text-[var(--pos-text)]">{employee.shift} shift</p>
-                    <p className="text-[var(--pos-muted)]">{employee.hours}</p>
-                    <p className="mt-1 text-[var(--pos-muted)]">
+                    <p className="text-[var(--pos-muted)]">
                       {branchLabel || restaurant.branch}
                       {restaurant.city ? `, ${restaurant.city}` : ''}
                     </p>

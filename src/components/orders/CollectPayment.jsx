@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { usePos } from '../../context/PosContext'
-import { lineMeta, orderLabel, pkr, typeLabel } from '../../utils/format'
+import { lineMeta, numericText, orderLabel, pkr, typeLabel } from '../../utils/format'
 
 const quickCash = [1000, 2000, 5000]
 
@@ -120,7 +120,7 @@ function CollectForm({ orderId }) {
             </div>
             {(method === 'cash' || method === 'credit') && (
               <>
-                <Field label={method === 'cash' ? 'Amount received' : 'Amount received now'} value={received} onChange={setReceived} />
+                <Field label={method === 'cash' ? 'Amount received' : 'Amount received now'} value={received} onChange={(next) => setReceived(numericText(next))} />
                 {method === 'cash' && (
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => setReceived(String(due))} className="h-10 rounded-full bg-soft px-3 text-xs font-bold">Exact</button>
@@ -134,8 +134,8 @@ function CollectForm({ orderId }) {
             )}
             {method === 'mixed' && (
               <div className="grid grid-cols-2 gap-2">
-                <Field label="Cash" value={cashPart} onChange={setCashPart} />
-                <Field label="Card" value={cardPart} onChange={setCardPart} />
+                <Field label="Cash" value={cashPart} onChange={(next) => setCashPart(numericText(next))} />
+                <Field label="Card" value={cardPart} onChange={(next) => setCardPart(numericText(next))} />
               </div>
             )}
             {(method === 'easypaisa' || method === 'jazzcash') && (
