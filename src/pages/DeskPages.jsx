@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Pencil, Trash2 } from 'lucide-react'
-import { asList, createExpense, deleteExpense, fetchExpenses, fetchMenuConsumed, fetchSalesReport, isCashier, updateExpense } from '../api'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { asList, createExpense, deleteExpense, fetchExpenses, fetchMenuConsumed, fetchSalesReport, getStoredRead, isCashier, setStoredRead, updateExpense } from '../api'
 import { usePos } from '../context/PosContext'
 import { APP_TIME_ZONE, localDateOnly, localYmd, numericText, pkr, typeLabel } from '../utils/format'
 import { preparePrintWindow, printSalesReport } from '../utils/printInvoice'
@@ -89,7 +89,7 @@ export function StatsPage() {
   const { branchId, branchLabel, toast, can, user } = usePos()
   const cashier = isCashier(user)
   const range = useDateRange(cashier)
-  const [tab, setTab] = useState('days')
+  const [tab, setTab] = useState('menu')
   const [sales, setSales] = useState(null)
   const [menu, setMenu] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -97,17 +97,26 @@ export function StatsPage() {
 
   useEffect(() => {
     if (!branchId || !allowed || !range.from || !range.to || range.from > range.to) return undefined
+    const key = `stats:${branchId}|${range.from}|${range.to}`
+    const hit = getStoredRead(key)
+    if (hit?.data) {
+      setSales(hit.data.sales || null)
+      setMenu(hit.data.menu || null)
+      if (Date.now() - hit.savedAt < 60_000) return undefined
+    }
     let stop = false
-    setLoading(true)
+    setLoading(!hit?.data)
     Promise.all([
       fetchSalesReport({ branchId, from: range.from, to: range.to }),
       fetchMenuConsumed({ branchId, from: range.from, to: range.to }),
     ]).then(([salesPayload, menuPayload]) => {
       if (stop) return
-      setSales(salesPayload || null)
-      setMenu(menuPayload || null)
+      const next = { sales: salesPayload || null, menu: menuPayload || null }
+      setSales(next.sales)
+      setMenu(next.menu)
+      setStoredRead(key, next)
     }).catch((error) => {
-      if (stop) return
+      if (stop || hit?.data) return
       setSales(null)
       setMenu(null)
       toast(error.message || 'Could not load the report', 'bad')
@@ -133,12 +142,17 @@ export function StatsPage() {
       toast(error.message || 'Allow pop-ups to print the report', 'bad')
       return
     }
-    let expenses = []
-    try {
-      const payload = await fetchExpenses({ branchId, from: range.from, to: range.to, limit: 200 })
-      expenses = asList(payload).map(mapExpense)
-    } catch {
-      expenses = []
+    const expenseKey = `expenses:${branchId}|${range.from}|${range.to}`
+    const expenseHit = getStoredRead(expenseKey)
+    let expenses = expenseHit?.data || []
+    if (!expenseHit?.data || Date.now() - expenseHit.savedAt >= 60_000) {
+      try {
+        const payload = await fetchExpenses({ branchId, from: range.from, to: range.to, limit: 200 })
+        expenses = asList(payload).map(mapExpense)
+        setStoredRead(expenseKey, expenses)
+      } catch {
+        expenses = expenseHit?.data || []
+      }
     }
     try {
       printSalesReport({
@@ -179,31 +193,85 @@ export function StatsPage() {
       {allowed && branchId && (
         <>
           <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
-            <Metric label="Gross sales" value={pkr(summary.grossSales)} />
-            <Metric label="Expenses" value={pkr(summary.expenses)} />
-            <Metric label="Net sales" value={pkr(summary.netSales)} emphasis />
-            <Metric label="Orders" value={String(summary.orderCount || 0)} hint={summary.collected != null ? `${pkr(summary.collected)} collected` : ''} />
+            <Metric label="Gross sales" value={pkr(summary.grossSales)} loading={loading && !sales} />
+            <Metric label="Expenses" value={pkr(summary.expenses)} loading={loading && !sales} />
+            <Metric label="Net sales" value={pkr(summary.netSales)} emphasis loading={loading && !sales} />
+            <Metric label="Orders" value={String(summary.orderCount || 0)} hint={summary.collected != null ? `${pkr(summary.collected)} collected` : ''} loading={loading && !sales} />
           </div>
-          <div className="mt-3 flex flex-wrap gap-1">
+          <div className="mt-3 flex flex-wrap items-center gap-1">
             {[
+              ['menu', 'Menu'],
+              ['variations', 'Variations'],
               ['days', 'By day'],
               ['types', 'Order type'],
               ['payments', 'Payment'],
-              ['menu', 'Menu'],
-              ['variations', 'Variations'],
             ].map(([id, label]) => (
               <button key={id} type="button" onClick={() => setTab(id)} className={`h-8 rounded-full px-3 text-xs font-semibold ${tab === id ? 'bg-[#1e293b] text-white' : 'bg-white text-[#334155]'}`}>
                 {label}
               </button>
             ))}
-            {loading && <span className="self-center text-[11px] text-muted">Loading…</span>}
           </div>
-          <section className="mt-2 overflow-hidden rounded-2xl border border-line bg-white">
-            {tab === 'days' && <DayList rows={sales?.byDay || []} max={maxDay} />}
-            {tab === 'types' && <SimpleList rows={sales?.byOrderType || []} name={(row) => typeLabel(row.orderType)} qty={(row) => row.orderCount} amount={(row) => row.sales} />}
-            {tab === 'payments' && <SimpleList rows={sales?.byPaymentType || []} name={(row) => row.paymentTypeName || 'Payment'} qty={(row) => row.orderCount} amount={(row) => row.collected ?? row.sales} />}
+          <section className="mt-2 overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white">
+            {tab === 'days' && (
+              <DataTable
+                loading={loading && !sales}
+                empty="Nothing in this range."
+                columns={[
+                  { key: 'date', label: 'Date', render: (row) => prettyDay(row.date) },
+                  { key: 'bar', label: '', render: (row) => <Bar value={row.sales} max={maxDay} /> },
+                  { key: 'orders', label: 'Orders', align: 'right', render: (row) => row.orderCount ?? 0 },
+                  { key: 'sales', label: 'Sales', align: 'right', render: (row) => pkr(row.sales) },
+                ]}
+                rows={sales?.byDay || []}
+                rowKey={(row) => row.date}
+              />
+            )}
+            {tab === 'types' && (
+              <DataTable
+                loading={loading && !sales}
+                empty="Nothing in this range."
+                columns={[
+                  { key: 'name', label: 'Order type', clip: true, render: (row) => typeLabel(row.orderType) },
+                  { key: 'orders', label: 'Orders', align: 'right', render: (row) => row.orderCount ?? 0 },
+                  { key: 'sales', label: 'Sales', align: 'right', render: (row) => pkr(row.sales) },
+                ]}
+                rows={sales?.byOrderType || []}
+                rowKey={(row) => row.orderType || typeLabel(row.orderType)}
+              />
+            )}
+            {tab === 'payments' && (
+              <DataTable
+                loading={loading && !sales}
+                empty="Nothing in this range."
+                columns={[
+                  { key: 'name', label: 'Payment', clip: true, render: (row) => row.paymentTypeName || 'Payment' },
+                  { key: 'orders', label: 'Orders', align: 'right', render: (row) => row.orderCount ?? 0 },
+                  { key: 'amount', label: 'Collected', align: 'right', render: (row) => pkr(row.collected ?? row.sales) },
+                ]}
+                rows={sales?.byPaymentType || []}
+                rowKey={(row) => row.paymentTypeId || row.paymentTypeName}
+              />
+            )}
             {(tab === 'menu' || tab === 'variations') && (
-              <MenuList rows={menuRows} summary={menu?.summary} variation={tab === 'variations'} />
+              <DataTable
+                loading={loading && !menu}
+                empty="Nothing sold in this range."
+                caption={menu?.summary ? `${menu.summary.uniqueItems ?? menuRows.length} items · ${menu.summary.totalQuantity ?? 0} sold · ${pkr(menu.summary.totalRevenue)}` : ''}
+                columns={tab === 'variations'
+                  ? [
+                    { key: 'name', label: 'Item', clip: true, render: (row) => row.name },
+                    { key: 'variation', label: 'Variation', clip: true, render: (row) => row.variationName || '—' },
+                    { key: 'qty', label: 'Qty', align: 'right', render: (row) => row.quantity ?? 0 },
+                    { key: 'amount', label: 'Amount', align: 'right', render: (row) => pkr(row.revenue) },
+                  ]
+                  : [
+                    { key: 'name', label: 'Item', clip: true, render: (row) => row.name },
+                    { key: 'qty', label: 'Qty', align: 'right', render: (row) => row.quantity ?? 0 },
+                    { key: 'amount', label: 'Amount', align: 'right', render: (row) => pkr(row.revenue) },
+                  ]}
+                rows={menuRows}
+                rowKey={(row) => `${row.menuItemId}-${row.variationId || 'base'}`}
+              />
             )}
           </section>
         </>
@@ -212,74 +280,75 @@ export function StatsPage() {
   )
 }
 
-function Metric({ label, value, hint, emphasis }) {
+function prettyDay(value) {
+  const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (!match) return value || '—'
+  return `${match[3]}/${match[2]}/${match[1]}`
+}
+
+function Metric({ label, value, hint, emphasis, loading }) {
   return (
-    <article className={`rounded-2xl border px-3 py-2.5 ${emphasis ? 'border-[#86efac] bg-[#f0fdf4]' : 'border-line bg-white'}`}>
-      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</p>
-      <p className={`mt-0.5 text-base font-semibold leading-none ${emphasis ? 'text-[#166534]' : 'text-ink'}`}>{value}</p>
-      {hint && <p className="mt-1 text-[11px] text-muted">{hint}</p>}
+    <article className={`flex h-[84px] flex-col justify-between rounded-2xl border px-3.5 py-3 ${emphasis ? 'border-[#bbf7d0] bg-[#f0fdf4]' : 'border-[#e2e8f0] bg-white'}`}>
+      <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#64748b]">{label}</p>
+      {loading ? (
+        <span className="block h-5 w-24 rounded-full bg-[#f1f5f9]" />
+      ) : (
+        <p className={`text-lg font-semibold leading-none tabular-nums ${emphasis ? 'text-[#166534]' : 'text-[#0f172a]'}`}>{value}</p>
+      )}
+      <p className="h-4 truncate text-[11px] text-[#64748b]">{loading ? '' : hint || ''}</p>
     </article>
   )
 }
 
-function DayList({ rows, max }) {
-  if (!rows.length) return <Empty />
+function Bar({ value, max }) {
+  const width = max > 0 ? Math.max(0, Math.min(100, ((Number(value) || 0) / max) * 100)) : 0
   return (
-    <ul>
-      {rows.map((row) => (
-        <li key={row.date} className="flex items-center gap-3 border-b border-line px-3 py-2 last:border-b-0">
-          <span className="w-24 shrink-0 text-xs font-semibold">{row.date}</span>
-          <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[#f1f5f9]">
-            <span className="block h-full rounded-full bg-[#1e293b]" style={{ width: `${((Number(row.sales) || 0) / max) * 100}%` }} />
-          </span>
-          <span className="w-8 text-right text-[11px] text-muted">{row.orderCount}</span>
-          <span className="w-24 text-right text-xs font-semibold">{pkr(row.sales)}</span>
-        </li>
-      ))}
-    </ul>
+    <span className="block h-1.5 w-full overflow-hidden rounded-full bg-[#f1f5f9]">
+      <span className="block h-full rounded-full bg-[#1e293b]" style={{ width: `${width}%` }} />
+    </span>
   )
 }
 
-function SimpleList({ rows, name, qty, amount }) {
-  if (!rows.length) return <Empty />
-  return (
-    <ul>
-      {rows.map((row) => (
-        <li key={name(row)} className="flex items-center justify-between gap-3 border-b border-line px-3 py-2 text-sm last:border-b-0">
-          <span className="min-w-0 truncate font-medium">{name(row)}</span>
-          <span className="shrink-0 text-xs text-muted">{qty(row)} orders</span>
-          <span className="w-24 shrink-0 text-right text-xs font-semibold">{pkr(amount(row))}</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function MenuList({ rows, summary, variation }) {
+function DataTable({ columns, rows, rowKey, empty, loading, caption }) {
   return (
     <div>
-      <p className="border-b border-line px-3 py-2 text-[11px] text-muted">
-        {summary?.uniqueItems ?? rows.length} items · {summary?.totalQuantity ?? 0} sold · {pkr(summary?.totalRevenue)}
-      </p>
-      {!rows.length && <Empty />}
-      <ul>
-        {rows.map((row) => (
-          <li key={`${row.menuItemId}-${row.variationId || 'base'}`} className="flex items-center justify-between gap-3 border-b border-line px-3 py-2 last:border-b-0">
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-medium">{row.name}</span>
-              {variation && row.variationName && <span className="block truncate text-[11px] text-muted">{row.variationName}</span>}
-            </span>
-            <span className="shrink-0 text-xs text-muted">{row.quantity}</span>
-            <span className="w-24 shrink-0 text-right text-xs font-semibold">{pkr(row.revenue)}</span>
-          </li>
-        ))}
-      </ul>
+      {caption ? <p className="border-b border-[#eef2f6] px-3.5 py-2 text-[11px] font-medium text-[#64748b]">{caption}</p> : null}
+      <div className="overflow-x-auto">
+        <table className="data-grid">
+          <thead>
+            <tr>
+              {columns.map((column) => (
+                <th key={column.key} className={column.align === 'right' ? 'num' : ''}>{column.label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {loading && Array.from({ length: 6 }, (_, index) => (
+              <tr key={index} className="is-static">
+                {columns.map((column) => (
+                  <td key={column.key} className={column.align === 'right' ? 'num' : ''}>
+                    <span className={`block h-3 rounded-full bg-[#f1f5f9] ${column.align === 'right' ? 'ml-auto w-14' : 'w-28 max-w-full'}`} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+            {!loading && !rows.length && (
+              <tr className="is-static">
+                <td colSpan={columns.length} className="py-8 text-center text-sm text-[#64748b]">{empty}</td>
+              </tr>
+            )}
+            {!loading && rows.map((row) => (
+              <tr key={rowKey(row)}>
+                {columns.map((column) => (
+                  <td key={column.key} className={column.align === 'right' ? 'num' : column.clip ? 'clip' : ''}>{column.render(row)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
-}
-
-function Empty() {
-  return <p className="px-3 py-6 text-center text-sm text-muted">Nothing in this range.</p>
 }
 
 const categories = ['Utilities', 'Kitchen', 'Staff', 'Supplies', 'Repair', 'Other']
@@ -296,21 +365,33 @@ export function ExpensesPage() {
   const [notes, setNotes] = useState('')
   const [expenseDate, setExpenseDate] = useState(range.to)
   const [editing, setEditing] = useState(null)
+  const [formOpen, setFormOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const canCreate = can('expense:create')
   const canUpdate = can('expense:update')
   const canDelete = can('expense:delete')
   const canRead = can('expense:read')
 
-  const load = () => {
+  const load = (force = false) => {
     if (!branchId || !canRead || !range.from || !range.to || range.from > range.to) {
       setRows([])
       return
     }
-    setLoading(true)
+    const key = `expenses:${branchId}|${range.from}|${range.to}`
+    const hit = getStoredRead(key)
+    if (!force && hit?.data) {
+      setRows(hit.data)
+      if (Date.now() - hit.savedAt < 60_000) return
+    }
+    setLoading(!hit?.data)
     fetchExpenses({ branchId, from: range.from, to: range.to, limit: 200 })
-      .then((payload) => setRows(asList(payload).map(mapExpense)))
+      .then((payload) => {
+        const next = asList(payload).map(mapExpense)
+        setRows(next)
+        setStoredRead(key, next)
+      })
       .catch((error) => {
+        if (hit?.data) return
         setRows([])
         toast(error.message || 'Could not load expenses', 'bad')
       })
@@ -348,13 +429,34 @@ export function ExpensesPage() {
       setAmount('')
       setNotes('')
       setEditing(null)
+      setFormOpen(false)
       toast(editing ? 'Expense updated' : 'Expense added')
-      load()
+      load(true)
     } catch (error) {
       toast(error.message || 'Could not save the expense', 'bad')
     } finally {
       setSaving(false)
     }
+  }
+
+  const closeForm = () => {
+    setFormOpen(false)
+    setEditing(null)
+    setTitle('')
+    setAmount('')
+    setNotes('')
+    setCategory('Utilities')
+    setExpenseDate(range.to)
+  }
+
+  const openCreate = () => {
+    setEditing(null)
+    setTitle('')
+    setAmount('')
+    setNotes('')
+    setCategory('Utilities')
+    setExpenseDate(range.to)
+    setFormOpen(true)
   }
 
   const startEdit = (row) => {
@@ -364,13 +466,14 @@ export function ExpensesPage() {
     setAmount(String(row.amount || ''))
     setNotes(row.notes || '')
     setExpenseDate(row.expenseDate || range.to)
+    setFormOpen(true)
   }
 
   const remove = async (row) => {
     try {
       await deleteExpense(row.id)
       toast('Expense removed')
-      load()
+      load(true)
     } catch (error) {
       toast(error.message || 'Could not remove the expense', 'bad')
     }
@@ -378,7 +481,21 @@ export function ExpensesPage() {
 
   return (
     <div className="h-full overflow-y-auto px-4 py-4 pb-24 md:px-6">
-      <DeskHeader compact kicker="More" title="Expenses" action={<span className="text-sm font-semibold">{pkr(total)}</span>} />
+      <DeskHeader
+        compact
+        kicker="More"
+        title="Expenses"
+        action={(
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold tabular-nums text-[#0f172a]">{pkr(total)}</span>
+            {branchId && canCreate && (
+              <button type="button" onClick={openCreate} className="inline-flex h-8 items-center gap-1 rounded-full bg-[#1e293b] px-3 text-xs font-semibold text-white">
+                <Plus size={13} /> New expense
+              </button>
+            )}
+          </div>
+        )}
+      />
       {cashier ? (
         <p className="mt-2 text-xs font-semibold text-muted">Today</p>
       ) : (
@@ -386,53 +503,67 @@ export function ExpensesPage() {
       )}
       {!branchId && <p className="mt-4 text-sm text-muted">Select a branch first.</p>}
       {branchId && !canRead && <p className="mt-4 text-sm text-muted">This account cannot view expenses.</p>}
-      {branchId && canCreate && (
-        <form onSubmit={save} className="mt-3 grid grid-cols-2 gap-2 rounded-2xl border border-line bg-white p-2.5 sm:grid-cols-6">
-          <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Title" className={`${fieldClass} sm:col-span-2`} required />
-          <input value={category} onChange={(event) => setCategory(event.target.value)} list="expense-categories" placeholder="Category" className={fieldClass} />
-          <datalist id="expense-categories">
-            {categories.map((item) => <option key={item} value={item} />)}
-          </datalist>
-          <input value={amount} onChange={(event) => setAmount(numericText(event.target.value))} inputMode="decimal" autoComplete="off" placeholder="Amount" className={fieldClass} required />
-          {cashier ? null : (
-            <input type="date" value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} className={fieldClass} required />
-          )}
-          <div className="col-span-2 flex gap-1.5 sm:col-span-1">
-            <button type="submit" disabled={saving} className="h-9 flex-1 rounded-xl bg-[#1e293b] text-xs font-semibold text-white disabled:opacity-60">
-              {saving ? 'Saving…' : editing ? 'Update' : 'Add'}
-            </button>
-            {editing && (
-              <button type="button" onClick={() => { setEditing(null); setTitle(''); setAmount(''); setNotes('') }} className="h-9 rounded-xl bg-[#f1f5f9] px-2 text-xs font-semibold">
-                Cancel
-              </button>
+      {branchId && formOpen && (canCreate || editing) && (
+        <form onSubmit={save} className="mt-3 rounded-2xl border border-[#e2e8f0] bg-white p-3">
+          <p className="text-sm font-semibold text-[#0f172a]">{editing ? 'Edit expense' : 'New expense'}</p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Title" className={fieldClass} required />
+            <input value={category} onChange={(event) => setCategory(event.target.value)} list="expense-categories" placeholder="Category" className={fieldClass} />
+            <datalist id="expense-categories">
+              {categories.map((item) => <option key={item} value={item} />)}
+            </datalist>
+            <input value={amount} onChange={(event) => setAmount(numericText(event.target.value))} inputMode="decimal" autoComplete="off" placeholder="Amount" className={fieldClass} required />
+            {cashier ? null : (
+              <input type="date" value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} className={fieldClass} required />
             )}
+            <input value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Notes, optional" className={`${fieldClass} sm:col-span-2 lg:col-span-4`} />
           </div>
-          <input value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Notes, optional" className={`${fieldClass} col-span-2 sm:col-span-6`} />
+          <div className="mt-2 flex justify-end gap-1.5">
+            <button type="button" onClick={closeForm} className="h-9 rounded-xl bg-[#f1f5f9] px-3 text-xs font-semibold text-[#334155]">
+              Cancel
+            </button>
+            <button type="submit" disabled={saving} className="h-9 rounded-xl bg-[#1e293b] px-3 text-xs font-semibold text-white disabled:opacity-60">
+              {saving ? 'Saving…' : editing ? 'Update' : 'Save'}
+            </button>
+          </div>
         </form>
       )}
-      <ul className="mt-2 overflow-hidden rounded-2xl border border-line bg-white">
-        {loading && <li className="px-3 py-4 text-sm text-muted">Loading…</li>}
-        {!loading && !rows.length && canRead && <li className="px-3 py-6 text-center text-sm text-muted">No expenses in this range.</li>}
-        {rows.map((row) => (
-          <li key={row.id} className="flex items-center gap-2 border-b border-line px-3 py-2 last:border-b-0">
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold">{row.title}</p>
-              <p className="truncate text-[11px] text-muted">{[row.category, row.expenseDate, row.notes].filter(Boolean).join(' · ')}</p>
-            </div>
-            <p className="shrink-0 text-sm font-semibold">{pkr(row.amount)}</p>
-            {canUpdate && (
-              <button type="button" aria-label="Edit expense" onClick={() => startEdit(row)} className="grid h-8 w-8 place-items-center rounded-lg bg-[#fff4d6] text-[#b45309]">
-                <Pencil size={14} />
-              </button>
-            )}
-            {canDelete && (
-              <button type="button" aria-label="Remove expense" onClick={() => remove(row)} className="grid h-8 w-8 place-items-center rounded-lg bg-[#fee2e2] text-[#b91c1c]">
-                <Trash2 size={14} />
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
+      {branchId && canRead && (
+        <section className="mt-3 overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white">
+          <DataTable
+            loading={loading && !rows.length}
+            empty="No expenses in this range."
+            columns={[
+              { key: 'date', label: 'Date', render: (row) => prettyDay(row.expenseDate) },
+              { key: 'title', label: 'Title', clip: true, render: (row) => row.title },
+              { key: 'category', label: 'Category', render: (row) => row.category || '—' },
+              { key: 'notes', label: 'Notes', clip: true, render: (row) => row.notes || '—' },
+              { key: 'amount', label: 'Amount', align: 'right', render: (row) => pkr(row.amount) },
+              ...((canUpdate || canDelete) ? [{
+                key: 'actions',
+                label: '',
+                align: 'right',
+                render: (row) => (
+                  <span className="inline-flex justify-end gap-1">
+                    {canUpdate && (
+                      <button type="button" aria-label="Edit expense" onClick={() => startEdit(row)} className="grid h-8 w-8 place-items-center rounded-lg bg-[#fff4d6] text-[#b45309]">
+                        <Pencil size={14} />
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button type="button" aria-label="Remove expense" onClick={() => remove(row)} className="grid h-8 w-8 place-items-center rounded-lg bg-[#fee2e2] text-[#b91c1c]">
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </span>
+                ),
+              }] : []),
+            ]}
+            rows={rows}
+            rowKey={(row) => row.id}
+          />
+        </section>
+      )}
     </div>
   )
 }
@@ -459,12 +590,21 @@ export function CashPage() {
     if (!branchId) return undefined
     const day = ymd(new Date())
     let stop = false
+    const key = `expenses:${branchId}|${day}|${day}`
+    const hit = getStoredRead(key)
+    const totalOf = (rows) => (rows || []).reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
+    if (hit?.data) {
+      setCashExpenses(totalOf(hit.data))
+      if (Date.now() - hit.savedAt < 60_000) return undefined
+    }
     fetchExpenses({ branchId, from: day, to: day })
       .then((payload) => {
         if (stop) return
-        setCashExpenses(asList(payload).reduce((sum, row) => sum + (Number(row.amount) || 0), 0))
+        const next = asList(payload).map(mapExpense)
+        setStoredRead(key, next)
+        setCashExpenses(totalOf(next))
       })
-      .catch(() => { if (!stop) setCashExpenses(0) })
+      .catch(() => { if (!stop && !hit?.data) setCashExpenses(0) })
     return () => { stop = true }
   }, [branchId])
   const expected = openingFloat + cashSales - cashExpenses

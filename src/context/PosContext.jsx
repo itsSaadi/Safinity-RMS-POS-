@@ -23,9 +23,13 @@ import {
   fetchRiders,
   fetchTables,
   fetchWaiters,
+  clearGetCache,
   getStoredBranchId,
+  getStoredBranches,
   getStoredCart,
   getStoredDesk,
+  getStoredOrders,
+  getStoredUser,
   hasSession,
   login,
   logout,
@@ -42,15 +46,19 @@ import {
   prepToApiStatus,
   probeNetwork,
   quoteDeliveryCharge,
-  refreshSession,
+  rememberUser,
+  resetServerPause,
+  serverIsPaused,
   setStoredBranchId,
+  setStoredBranches,
   setStoredCart,
   setStoredDesk,
+  setStoredOrders,
   updateOrder as updateOrderApi,
   updateOrderStatus,
 } from '../api'
 import { PAYMENT_METHODS as FALLBACK_PAYMENT_METHODS } from '../data/catalog'
-import { isLocalOrderId, isNetworkError, pendingForBranch, readManualOffline, readOfflineQueue, writeManualOffline, writeOfflineQueue } from '../offlineQueue'
+import { isLocalOrderId, isNetworkError, overlayOrderPatches, pendingForBranch, readManualOffline, readOfflineQueue, readOrderPatches, writeManualOffline, writeOfflineQueue, writeOrderPatches } from '../offlineQueue'
 import { hydrateChoiceMap, lineGroups } from '../utils/choices'
 import { orderLabel, uid } from '../utils/format'
 import { itemSignature } from '../utils/printInvoice'
@@ -185,22 +193,36 @@ function mergeOrderReadyFlags(incoming, previous = []) {
   })
 }
 
+function readSeedDesk() {
+  return getStoredDesk(getStoredBranchId())
+}
+
 export function PosProvider({ children }) {
+  const seedDesk = useRef(readSeedDesk())
+  const seedOrders = useRef(getStoredOrders(getStoredBranchId()))
+  const seedBranches = useRef(getStoredBranches())
   const [theme, setTheme] = useState('light')
-  const [user, setUser] = useState(null)
-  const [booting, setBooting] = useState(true)
+  const [user, setUser] = useState(() => getStoredUser())
+  const [booting, setBooting] = useState(() => hasSession() && !getStoredUser())
   const [deskError, setDeskError] = useState('')
-  const [branches, setBranches] = useState([])
+  const [branches, setBranches] = useState(() => seedBranches.current?.list || [])
   const [branchId, setBranchId] = useState(getStoredBranchId())
-  const [branchLabel, setBranchLabel] = useState('')
+  const [branchLabel, setBranchLabel] = useState(() => {
+    const row = (seedBranches.current?.list || []).find((item) => String(item.id) === String(getStoredBranchId()))
+    return row?.name || row?.label || ''
+  })
   const [taxInclusive, setTaxInclusive] = useState(false)
   const [cashTaxPercent, setCashTaxPercent] = useState(0)
   const [cardTaxPercent, setCardTaxPercent] = useState(0)
   const [deliveryFee, setDeliveryFee] = useState(0)
   const [serviceFee, setServiceFee] = useState(0)
-  const [deliveryCharges, setDeliveryCharges] = useState([])
+  const [deliveryCharges, setDeliveryCharges] = useState(() => seedDesk.current?.deliveryCharges || [])
   const queueRef = useRef(readOfflineQueue())
+  const patchRef = useRef(readOrderPatches())
+  const ordersRef = useRef([])
+  const historyRef = useRef([])
   const [offlineQueue, setOfflineQueue] = useState(queueRef.current)
+  const [orderPatches, setOrderPatches] = useState(patchRef.current)
   const [manualOffline, setManualOfflineState] = useState(readManualOffline)
   const [networkOnline, setNetworkOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false))
   const [syncing, setSyncing] = useState(false)
@@ -219,18 +241,65 @@ export function PosProvider({ children }) {
     setOfflineQueue(value)
     return value
   }
-  const [products, setProducts] = useState([])
-  const [categories, setCategories] = useState([{ id: 'all', name: 'All' }])
-  const [tables, setTables] = useState([])
-  const [waiters, setWaiters] = useState([])
+
+  const replacePatches = (next) => {
+    const value = typeof next === 'function' ? next(patchRef.current) : next
+    patchRef.current = value
+    writeOrderPatches(value)
+    setOrderPatches(value)
+    return value
+  }
+
+  const [products, setProducts] = useState(() => (
+    seedDesk.current?.catalog?.length
+      ? mapCatalog(seedDesk.current.catalog, normalizeOrderTypeCode(readCart().orderType)).products
+      : []
+  ))
+  const [categories, setCategories] = useState(() => (
+    seedDesk.current?.catalog?.length
+      ? mapCatalog(seedDesk.current.catalog, normalizeOrderTypeCode(readCart().orderType)).categories
+      : [{ id: 'all', name: 'All' }]
+  ))
+  const [tables, setTables] = useState(() => seedDesk.current?.tables || [])
+  const [waiters, setWaiters] = useState(() => seedDesk.current?.waiters || [])
   const [zones, setZones] = useState([])
-  const [paymentTypes, setPaymentTypes] = useState(fallbackPaymentTypes)
+  const [paymentTypes, setPaymentTypes] = useState(() => seedDesk.current?.paymentTypes?.length ? seedDesk.current.paymentTypes : fallbackPaymentTypes)
   const [cart, setCart] = useState(readCart)
-  const [orders, setOrders] = useState([])
-  const [history, setHistory] = useState([])
+  const [orders, setOrders] = useState(() => overlayOrderPatches(seedOrders.current?.orders || [], readOrderPatches(), getStoredBranchId()).filter(isOpenOrder))
+  const [history, setHistory] = useState(() => overlayOrderPatches(seedOrders.current?.orders || [], readOrderPatches(), getStoredBranchId()))
+  ordersRef.current = orders
+  historyRef.current = history
+
+  const knownOrder = (orderId) => (
+    ordersRef.current.find((row) => row.id === orderId)
+    || historyRef.current.find((row) => row.id === orderId)
+    || patchRef.current.find((row) => row.orderId === orderId)?.order
+    || null
+  )
+
+  const saveOrderPatch = (orderId, change) => {
+    replacePatches((current) => {
+      const prev = current.find((row) => row.orderId === orderId) || { orderId, branchId }
+      const next = {
+        ...prev,
+        ...change,
+        orderId,
+        branchId: change.branchId || prev.branchId || branchId,
+        at: Date.now(),
+        error: '',
+      }
+      if (change.cancel) {
+        next.status = ''
+        next.pay = null
+      }
+      if (change.order) next.order = { ...change.order, id: orderId, pendingSync: true }
+      return [...current.filter((row) => row.orderId !== orderId), next]
+    })
+  }
+
   const [ordersLoading, setOrdersLoading] = useState(false)
   const [expenses, setExpenses] = useState(seedExpenses)
-  const [riders, setRiders] = useState([])
+  const [riders, setRiders] = useState(() => seedDesk.current?.riders || [])
   const [recentIds, setRecentIds] = useState([])
   const [toasts, setToasts] = useState([])
   const [closing, setClosing] = useState(null)
@@ -239,7 +308,7 @@ export function PosProvider({ children }) {
   const [menuLoading, setMenuLoading] = useState(false)
   const [lookupsLoading, setLookupsLoading] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
-  const [rawCatalog, setRawCatalog] = useState([])
+  const [rawCatalog, setRawCatalog] = useState(() => seedDesk.current?.catalog || [])
 
   useEffect(() => {
     document.documentElement.classList.remove('dark')
@@ -270,6 +339,7 @@ export function PosProvider({ children }) {
       restaurant: person.restaurant || null,
     }
     setUser(next)
+    rememberUser(next)
 
     const enabled = mapRestaurantOrderTypes(next.restaurant?.orderTypes)
     if (enabled.length) {
@@ -325,13 +395,15 @@ export function PosProvider({ children }) {
       riders: cache.riders || [],
       paymentTypes: cache.paymentTypes || [],
     })
+    if (Array.isArray(cache.deliveryCharges)) setDeliveryCharges(cache.deliveryCharges)
     return true
   }
 
   const fetchDeskBundle = async (selectedBranchId, person = user) => {
     const restaurantId = person?.restaurantId || person?.restaurant?.id
     const canMenu = can(person, 'menu:read') || person?.role === 'SUPER_ADMIN'
-    const [catalogPayload, tableRows, waiterRows, riderRows, paymentTypeRows] = await Promise.all([
+    const canCharges = can(person, 'branch:read') || person?.role === 'SUPER_ADMIN'
+    const [catalogPayload, tableRows, waiterRows, riderRows, paymentTypeRows, chargeRows] = await Promise.all([
       canMenu
         ? fetchCatalog(selectedBranchId, restaurantId).catch((error) => {
           if (error.status === 403) toast('No menu access for this account', 'bad')
@@ -342,6 +414,9 @@ export function PosProvider({ children }) {
       fetchWaiters(selectedBranchId, restaurantId).catch(() => []),
       fetchRiders(selectedBranchId, restaurantId).catch(() => []),
       fetchPaymentTypes(selectedBranchId, restaurantId).catch(() => []),
+      canCharges
+        ? fetchDeliveryCharges(selectedBranchId, restaurantId).catch(() => [])
+        : Promise.resolve([]),
     ])
 
     const catalog = Array.isArray(catalogPayload)
@@ -358,6 +433,7 @@ export function PosProvider({ children }) {
       waiters: nextWaiters,
       riders: nextRiders,
       paymentTypes: nextPaymentTypes,
+      deliveryCharges: mapDeliveryCharges(chargeRows),
     }
   }
 
@@ -371,13 +447,21 @@ export function PosProvider({ children }) {
       return
     }
 
-    const chargesPromise = loadDeliveryCharges(selectedBranchId, person)
     if (!force) {
       const cached = getStoredDesk(selectedBranchId)
       if (cached?.savedAt) {
         applyDeskCache(cached, orderType)
         setDeskError('')
-        await chargesPromise
+        if (!Array.isArray(cached.deliveryCharges) && (can(person, 'branch:read') || person?.role === 'SUPER_ADMIN')) {
+          const restaurantId = person.restaurantId || person.restaurant?.id
+          fetchDeliveryCharges(selectedBranchId, restaurantId)
+            .then((rows) => {
+              const deliveryCharges = mapDeliveryCharges(rows)
+              setDeliveryCharges(deliveryCharges)
+              setStoredDesk(selectedBranchId, { ...cached, deliveryCharges })
+            })
+            .catch(() => {})
+        }
         return
       }
     }
@@ -388,8 +472,8 @@ export function PosProvider({ children }) {
       const bundle = await fetchDeskBundle(selectedBranchId, person)
       applyCatalogRows(bundle.catalog, orderType)
       applyLookups(bundle)
+      setDeliveryCharges(bundle.deliveryCharges || [])
       setStoredDesk(selectedBranchId, bundle)
-      await chargesPromise
       setDeskError('')
     } catch (error) {
       const cached = getStoredDesk(selectedBranchId)
@@ -425,23 +509,6 @@ export function PosProvider({ children }) {
     setServiceFee(Math.max(0, Number(branch.serviceFee) || 0))
   }
 
-  const loadDeliveryCharges = async (selectedBranchId, person = user) => {
-    if (!selectedBranchId || !person) {
-      setDeliveryCharges([])
-      return
-    }
-    if (!can(person, 'branch:read') && person.role !== 'SUPER_ADMIN') {
-      setDeliveryCharges([])
-      return
-    }
-    try {
-      const rows = await fetchDeliveryCharges(selectedBranchId, person.restaurantId || person.restaurant?.id)
-      setDeliveryCharges(mapDeliveryCharges(rows))
-    } catch {
-      setDeliveryCharges([])
-    }
-  }
-
   const upsertOrder = (mapped) => {
     if (!mapped) return null
     setOrders((current) => {
@@ -456,7 +523,23 @@ export function PosProvider({ children }) {
     return mapped
   }
 
-  const loadOrders = async (selectedBranchId = branchId, person = user) => {
+  const ordersFetchedAt = useRef(
+    seedOrders.current?.savedAt && getStoredBranchId()
+      ? { [String(getStoredBranchId())]: seedOrders.current.savedAt }
+      : {},
+  )
+
+  const paintOrders = (selectedBranchId, mapped) => {
+    const pending = pendingForBranch(queueRef.current, selectedBranchId)
+    const pendingIds = new Set(pending.map((order) => order.id))
+    const local = overlayOrderPatches(mapped, patchRef.current, selectedBranchId)
+    const open = [...pending.filter(isOpenOrder), ...local.filter((order) => isOpenOrder(order) && !pendingIds.has(order.id))]
+    const all = [...pending, ...local.filter((order) => !pendingIds.has(order.id))]
+    setOrders((current) => mergeOrderReadyFlags(open, current))
+    setHistory((current) => mergeOrderReadyFlags(all, current))
+  }
+
+  const loadOrders = async (selectedBranchId = branchId, person = user, { force = false } = {}) => {
     if (!selectedBranchId || !person) {
       setOrders([])
       setHistory([])
@@ -467,6 +550,11 @@ export function PosProvider({ children }) {
       setHistory([])
       return
     }
+    const cached = getStoredOrders(selectedBranchId)
+    const hasCache = Boolean(cached?.orders)
+    if (hasCache) paintOrders(selectedBranchId, cached.orders)
+    const stamp = ordersFetchedAt.current[String(selectedBranchId)] || 0
+    if (!force && hasCache && Date.now() - stamp < 20000) return
     setOrdersLoading(true)
     try {
       const payload = await fetchOrders({
@@ -478,26 +566,20 @@ export function PosProvider({ children }) {
         ? payload
         : payload?.items || payload?.data || payload?.results || []
       const mapped = rows.map((row) => mapOrder(row)).filter(Boolean)
-      const pending = pendingForBranch(queueRef.current, selectedBranchId)
-      const pendingIds = new Set(pending.map((order) => order.id))
-      setOrders((current) => mergeOrderReadyFlags(
-        [...pending.filter(isOpenOrder), ...mapped.filter((order) => isOpenOrder(order) && !pendingIds.has(order.id))],
-        current,
-      ))
-      // History uses the same list API response — full set for browse/filter only.
-      setHistory((current) => mergeOrderReadyFlags(
-        [...pending, ...mapped.filter((order) => !pendingIds.has(order.id))],
-        current,
-      ))
+      paintOrders(selectedBranchId, mapped)
+      setStoredOrders(selectedBranchId, mapped)
+      ordersFetchedAt.current[String(selectedBranchId)] = Date.now()
     } catch (error) {
       if (isNetworkError(error)) {
         setNetworkOnline(false)
         const pending = pendingForBranch(queueRef.current, selectedBranchId)
-        setOrders(pending.filter(isOpenOrder))
-        setHistory((current) => {
-          const ids = new Set(current.map((order) => order.id))
-          return [...pending.filter((order) => !ids.has(order.id)), ...current]
-        })
+        if (pending.length) {
+          setOrders((current) => (current.length ? current : pending.filter(isOpenOrder)))
+          setHistory((current) => {
+            const ids = new Set(current.map((order) => order.id))
+            return [...pending.filter((order) => !ids.has(order.id)), ...current]
+          })
+        }
       } else if (error.status !== 403) toast(error.message || 'Could not load orders', 'bad')
     } finally {
       setOrdersLoading(false)
@@ -506,11 +588,24 @@ export function PosProvider({ children }) {
 
   const refreshDesk = async () => {
     if (!branchId || !user) return
+    resetServerPause()
+    clearGetCache()
     setRefreshing(true)
     try {
       clearStoredDesk(branchId)
+      const restaurantId = user.restaurantId || user.restaurant?.id
+      const branchPayload = await fetchBranches(restaurantId ? { restaurantId } : {})
+      const list = Array.isArray(branchPayload)
+        ? branchPayload
+        : branchPayload?.items || branchPayload?.data || branchPayload?.results || []
+      if (list.length) {
+        setBranches(list)
+        setStoredBranches(list)
+        const selected = list.find((row) => String(row.id) === String(branchId))
+        if (selected) applyBranchMeta(selected)
+      }
       await loadBranchData(branchId, user, { force: true, orderType: cart.orderType })
-      await loadOrders(branchId, user)
+      await loadOrders(branchId, user, { force: true })
       toast('Menu, lookups, and orders refreshed')
     } catch (error) {
       toast(error.message || 'Could not refresh', 'bad')
@@ -564,10 +659,16 @@ export function PosProvider({ children }) {
     }
 
     const restaurantId = nextUser.restaurantId || nextUser.restaurant?.id
-    const branchPayload = await fetchBranches(restaurantId ? { restaurantId } : {})
-    const list = Array.isArray(branchPayload)
-      ? branchPayload
-      : branchPayload?.items || branchPayload?.data || branchPayload?.results || []
+    const storedBranches = getStoredBranches()
+    const branchesFresh = storedBranches?.list?.length && Date.now() - storedBranches.savedAt < 30 * 60 * 1000
+    let list = storedBranches?.list || []
+    if (!branchesFresh) {
+      const branchPayload = await fetchBranches(restaurantId ? { restaurantId } : {})
+      list = Array.isArray(branchPayload)
+        ? branchPayload
+        : branchPayload?.items || branchPayload?.data || branchPayload?.results || []
+      setStoredBranches(list)
+    }
     setBranches(list)
 
     const preferred = getStoredBranchId()
@@ -611,22 +712,28 @@ export function PosProvider({ children }) {
         if (!stop) setBooting(false)
         return
       }
+      const cachedUser = getStoredUser()
+      if (cachedUser && !stop) {
+        applyUser(cachedUser)
+        const selected = (getStoredBranches()?.list || []).find((row) => String(row.id) === String(getStoredBranchId()))
+        if (selected) applyBranchMeta(selected)
+        setBooting(false)
+      }
       try {
-        let person
-        try {
-          const me = await fetchMe()
-          person = me.user || me
-        } catch {
-          person = await refreshSession()
-          person = await resolveSessionUser(person)
-        }
+        const me = await fetchMe()
         if (stop) return
-        await loadDesk(person)
-      } catch {
-        await logout()
-        if (!stop) {
-          setUser(null)
-          setProducts([])
+        await loadDesk(me.user || me)
+      } catch (error) {
+        if (isNetworkError(error) && (cachedUser || getStoredUser())) {
+          if (!stop) setDeskError('Server is not reachable. Showing saved data.')
+          return
+        }
+        if (error.status === 401 || error.status === 403) {
+          await logout()
+          if (!stop) {
+            setUser(null)
+            setProducts([])
+          }
         }
       } finally {
         if (!stop) setBooting(false)
@@ -646,6 +753,8 @@ export function PosProvider({ children }) {
   }, [cart.orderType, rawCatalog])
 
   const signIn = async (email, password) => {
+    resetServerPause()
+    clearGetCache()
     const person = await login(email, password)
     clearStoredDesk()
     await loadDesk(person)
@@ -1183,22 +1292,33 @@ export function PosProvider({ children }) {
       toast('Use cancel to void an order', 'warn')
       return
     }
-    if (isLocalOrderId(orderId)) {
-      const prep = apiStatusToPrep(apiStatus)
-      replaceQueue((current) => current.map((item) => {
-        if (item.localId !== orderId) return item
-        const order = { ...item.order, prepStatus: prep, apiStatus }
+    const prep = apiStatusToPrep(apiStatus)
+    const stageStatus = () => {
+      if (isLocalOrderId(orderId)) {
+        replaceQueue((current) => current.map((item) => {
+          if (item.localId !== orderId) return item
+          const order = { ...item.order, prepStatus: prep, apiStatus }
+          upsertOrder(order)
+          return { ...item, status: apiStatus, order }
+        }))
+      } else {
+        const base = knownOrder(orderId)
+        if (!base) return
+        const order = { ...base, prepStatus: prep, apiStatus, pendingSync: true }
         upsertOrder(order)
-        return { ...item, status: apiStatus, order }
-      }))
+        saveOrderPatch(orderId, { status: apiStatus, order })
+      }
       if (apiStatus === 'READY') {
-        const queued = queueRef.current.find((item) => item.localId === orderId)
-        if (queued?.order?.tableId) {
+        const tableId = knownOrder(orderId)?.tableId
+        if (tableId) {
           setTables((current) => current.map((table) => (
-            table.id === queued.order.tableId ? { ...table, status: 'AVAILABLE' } : table
+            table.id === tableId ? { ...table, status: 'AVAILABLE' } : table
           )))
         }
       }
+    }
+    if (isLocalOrderId(orderId) || offline) {
+      stageStatus()
       return
     }
     try {
@@ -1211,18 +1331,35 @@ export function PosProvider({ children }) {
         )))
       }
     } catch (error) {
+      if (isNetworkError(error)) {
+        onlineRef.current = false
+        setNetworkOnline(false)
+        stageStatus()
+        return
+      }
       toast(error.message || 'Could not update status', 'bad')
     }
   }
 
   const setItemReady = (orderId, itemId, ready) => {
-    setOrders((current) => current.map((order) => {
-      if (order.id !== orderId) return order
-      return {
-        ...order,
-        items: order.items.map((item) => (item.id === itemId ? { ...item, ready: Boolean(ready) } : item)),
-      }
-    }))
+    const apply = (order) => (
+      order.id !== orderId
+        ? order
+        : {
+          ...order,
+          items: (order.items || []).map((item) => (item.id === itemId ? { ...item, ready: Boolean(ready) } : item)),
+        }
+    )
+    setOrders((current) => current.map(apply))
+    setHistory((current) => current.map(apply))
+    const patch = patchRef.current.find((row) => row.orderId === orderId)
+    if (patch?.order) saveOrderPatch(orderId, { order: apply(patch.order) })
+    const queued = queueRef.current.find((row) => row.localId === orderId)
+    if (queued?.order) {
+      replaceQueue((current) => current.map((item) => (
+        item.localId === orderId ? { ...item, order: apply(item.order) } : item
+      )))
+    }
   }
 
   const startCollect = (orderId) => setCollectingId(orderId)
@@ -1244,38 +1381,40 @@ export function PosProvider({ children }) {
       toast('Enter an amount paid', 'bad')
       return null
     }
-    if (isLocalOrderId(orderId)) {
-      const paymentType = paymentTypes.find((item) => item.id === paymentTypeId)
-      let saved = null
-      replaceQueue((current) => current.map((item) => {
-        if (item.localId !== orderId) return item
-        const order = {
-          ...item.order,
-          paymentStatus: 'paid',
-          paymentTypeId,
-          paymentTypeName: paymentType?.label || item.order.paymentTypeName,
-          paymentMethod: payment.method || paymentType?.kind || item.order.paymentMethod,
-          received: amountPaid,
-          balance: 0,
-          amountReturn: Math.max(0, Number(payment.change) || 0),
-        }
-        saved = order
-        return {
-          ...item,
-          order,
-          pay: {
-            paymentTypeId,
-            amountPaid,
-            amountReturn: order.amountReturn,
-            notes: payment.notes || payment.txn || undefined,
-          },
-        }
-      }))
-      if (saved) upsertOrder(saved)
+    const paymentType = paymentTypes.find((item) => item.id === paymentTypeId)
+    const stagePay = () => {
+      const base = knownOrder(orderId)
+      if (!base) return null
+      const order = {
+        ...base,
+        paymentStatus: 'paid',
+        paymentTypeId,
+        paymentTypeName: paymentType?.label || base.paymentTypeName,
+        paymentMethod: payment.method || paymentType?.kind || base.paymentMethod,
+        received: amountPaid,
+        balance: 0,
+        amountReturn: Math.max(0, Number(payment.change) || 0),
+        pendingSync: !isLocalOrderId(orderId),
+      }
+      const pay = {
+        paymentTypeId,
+        amountPaid,
+        amountReturn: order.amountReturn,
+        notes: payment.notes || payment.txn || undefined,
+      }
+      if (isLocalOrderId(orderId)) {
+        replaceQueue((current) => current.map((item) => (
+          item.localId === orderId ? { ...item, order, pay } : item
+        )))
+      } else {
+        saveOrderPatch(orderId, { pay, order })
+      }
+      upsertOrder(order)
       setCollectingId(null)
-      toast('Payment saved. It will send with the order.')
-      return saved
+      toast('Payment saved on this device. It will send when you are back online.')
+      return order
     }
+    if (isLocalOrderId(orderId) || offline) return stagePay()
     try {
       const existing = orders.find((row) => row.id === orderId) || history.find((row) => row.id === orderId)
       const paid = await payOrderApi(orderId, {
@@ -1290,6 +1429,11 @@ export function PosProvider({ children }) {
       toast(`Payment recorded for ${mapped.orderNumber}`)
       return mapped
     } catch (error) {
+      if (isNetworkError(error)) {
+        onlineRef.current = false
+        setNetworkOnline(false)
+        return stagePay()
+      }
       toast(error.message || 'Payment failed', 'bad')
       throw error
     }
@@ -1301,12 +1445,16 @@ export function PosProvider({ children }) {
       toast('No cancel permission', 'bad')
       return null
     }
-    if (isLocalOrderId(orderId)) {
-      const queued = queueRef.current.find((item) => item.localId === orderId)
-      replaceQueue((current) => current.filter((item) => item.localId !== orderId))
-      const mapped = queued?.order
-        ? { ...queued.order, prepStatus: 'cancelled', apiStatus: 'CANCELLED', paymentStatus: 'cancelled' }
+    const stageCancel = () => {
+      const base = knownOrder(orderId)
+      const mapped = base
+        ? { ...base, prepStatus: 'cancelled', apiStatus: 'CANCELLED', paymentStatus: 'cancelled', pendingSync: !isLocalOrderId(orderId) }
         : null
+      if (isLocalOrderId(orderId)) {
+        replaceQueue((current) => current.filter((item) => item.localId !== orderId))
+      } else if (mapped) {
+        saveOrderPatch(orderId, { cancel: { reason }, order: mapped })
+      }
       if (mapped) upsertOrder(mapped)
       if (mapped?.tableId) {
         setTables((current) => current.map((table) => (
@@ -1316,6 +1464,7 @@ export function PosProvider({ children }) {
       toast(`Order ${mapped?.orderNumber || ''} cancelled`.trim())
       return mapped
     }
+    if (isLocalOrderId(orderId) || offline) return stageCancel()
     try {
       const updated = await cancelOrderApi(orderId, { reason })
       const mapped = mapOrder(updated)
@@ -1328,6 +1477,11 @@ export function PosProvider({ children }) {
       toast(`Order ${mapped.orderNumber} cancelled`)
       return mapped
     } catch (error) {
+      if (isNetworkError(error)) {
+        onlineRef.current = false
+        setNetworkOnline(false)
+        return stageCancel()
+      }
       toast(error.message || 'Could not cancel', 'bad')
       throw error
     }
@@ -1348,11 +1502,41 @@ export function PosProvider({ children }) {
   syncQueueRef.current = async () => {
     if (syncingRef.current || manualRef.current) return
     const waiting = queueRef.current.filter((item) => item?.body && !item.error)
-    if (!waiting.length) return
+    const patches = patchRef.current.filter((item) => item?.orderId && !item.error && !isLocalOrderId(item.orderId))
+    if (!waiting.length && !patches.length) return
     syncingRef.current = true
     setSyncing(true)
     let sent = 0
     try {
+      for (const patch of patches) {
+        if (manualRef.current || !onlineRef.current) break
+        try {
+          let latest = null
+          if (patch.cancel) {
+            latest = await cancelOrderApi(patch.orderId, { reason: patch.cancel.reason || '' })
+          } else {
+            if (patch.status) latest = await updateOrderStatus(patch.orderId, patch.status)
+            if (patch.pay?.paymentTypeId) latest = await payOrderApi(patch.orderId, patch.pay)
+          }
+          const mapped = mapOrder(latest, { customer: patch.order?.customer, phone: patch.order?.phone })
+          replacePatches((current) => current.filter((row) => row.orderId !== patch.orderId))
+          if (mapped) upsertOrder({ ...mapped, pendingSync: false })
+          sent += 1
+        } catch (error) {
+          if (isNetworkError(error)) {
+            onlineRef.current = false
+            setNetworkOnline(false)
+            toastRef.current('Connection lost while sending saved changes', 'warn')
+            break
+          }
+          const message = error.message || 'Could not send a saved change'
+          replacePatches((current) => current.map((row) => (
+            row.orderId === patch.orderId ? { ...row, error: message } : row
+          )))
+          toastRef.current(message, 'bad')
+        }
+      }
+      if (!onlineRef.current || manualRef.current) return
       for (const item of waiting) {
         if (manualRef.current || !onlineRef.current) break
         try {
@@ -1423,9 +1607,11 @@ export function PosProvider({ children }) {
       } else if (was && !online) {
         toastRef.current('No connection. New orders stay on this device.')
       } else if (!was && online && !manualRef.current) {
-        toastRef.current(queueRef.current.length ? 'Back online. Sending saved orders…' : 'Back online')
+        toastRef.current((queueRef.current.length || patchRef.current.length) ? 'Back online. Sending saved orders…' : 'Back online')
       }
-      if (online && !manualRef.current && queueRef.current.some((item) => item?.body && !item.error)) {
+      const pendingSync = queueRef.current.some((item) => item?.body && !item.error)
+        || patchRef.current.some((item) => item?.orderId && !item.error)
+      if (online && !manualRef.current && pendingSync) {
         syncQueueRef.current()
       }
     }
@@ -1435,13 +1621,20 @@ export function PosProvider({ children }) {
       setNetworkOnline(false)
       toastRef.current('No connection. New orders stay on this device.')
     }
+    const onOnline = () => {
+      resetServerPause()
+      check()
+    }
     check()
-    window.addEventListener('online', check)
+    window.addEventListener('online', onOnline)
     window.addEventListener('offline', onOffline)
-    const id = window.setInterval(check, 20000)
+    const id = window.setInterval(() => {
+      if (serverIsPaused()) return
+      check()
+    }, 90000)
     return () => {
       stop = true
-      window.removeEventListener('online', check)
+      window.removeEventListener('online', onOnline)
       window.removeEventListener('offline', onOffline)
       window.clearInterval(id)
     }
@@ -1460,6 +1653,7 @@ export function PosProvider({ children }) {
 
   const retrySync = async () => {
     if (syncingRef.current) return
+    resetServerPause()
     const online = await probeNetwork()
     onlineRef.current = online
     setNetworkOnline(online)
@@ -1472,7 +1666,8 @@ export function PosProvider({ children }) {
       return
     }
     replaceQueue((current) => current.map((item) => ({ ...item, error: '', order: { ...item.order, syncError: '' } })))
-    if (queueRef.current.length) {
+    replacePatches((current) => current.map((item) => ({ ...item, error: '' })))
+    if (queueRef.current.length || patchRef.current.length) {
       toast('Sending saved orders…')
       syncQueueRef.current()
     }
@@ -1485,17 +1680,20 @@ export function PosProvider({ children }) {
       setManualOfflineState(false)
       writeManualOffline(false)
       replaceQueue((current) => current.map((item) => ({ ...item, error: '', order: { ...item.order, syncError: '' } })))
+      replacePatches((current) => current.map((item) => ({ ...item, error: '' })))
+      resetServerPause()
       const online = await probeNetwork()
       onlineRef.current = online
       setNetworkOnline(online)
       if (!online) toast('Still no connection. Saved orders will send when it returns.', 'warn')
-      else if (queueRef.current.length) {
+      else if (queueRef.current.length || patchRef.current.length) {
         toast('Back online. Sending saved orders…')
         syncQueueRef.current()
       } else toast('Online')
       return
     }
     if (!onlineRef.current) {
+      resetServerPause()
       const online = await probeNetwork()
       onlineRef.current = online
       setNetworkOnline(online)
@@ -1503,8 +1701,10 @@ export function PosProvider({ children }) {
         toast('No connection yet. New orders stay on this device.', 'warn')
         return
       }
-      toast(queueRef.current.length ? 'Connection is back. Sending saved orders…' : 'Connection is back')
-      if (queueRef.current.some((item) => !item.error)) syncQueueRef.current()
+      const pendingSync = queueRef.current.some((item) => item?.body && !item.error)
+        || patchRef.current.some((item) => item?.orderId && !item.error)
+      toast(pendingSync ? 'Connection is back. Sending saved orders…' : 'Connection is back')
+      if (pendingSync) syncQueueRef.current()
       return
     }
     manualRef.current = true
@@ -1540,6 +1740,7 @@ export function PosProvider({ children }) {
       networkOnline,
       manualOffline,
       offlineQueue,
+      orderPatches,
       syncing,
       toggleOffline,
       retrySync,
@@ -1597,7 +1798,7 @@ export function PosProvider({ children }) {
       signOut,
       can: allowed,
     }),
-    [theme, user, booting, deskError, menuLoading, lookupsLoading, refreshing, branches, branchId, branchLabel, taxInclusive, cashTaxPercent, cardTaxPercent, deliveryFee, serviceFee, deliveryCharges, offline, networkOnline, manualOffline, offlineQueue, syncing, products, categories, tables, waiters, zones, paymentTypes, orderTypes, cart, orders, history, ordersLoading, expenses, riders, recentIds, toasts, closing, collectingId, editingOrder],
+    [theme, user, booting, deskError, menuLoading, lookupsLoading, refreshing, branches, branchId, branchLabel, taxInclusive, cashTaxPercent, cardTaxPercent, deliveryFee, serviceFee, deliveryCharges, offline, networkOnline, manualOffline, offlineQueue, orderPatches, syncing, products, categories, tables, waiters, zones, paymentTypes, orderTypes, cart, orders, history, ordersLoading, expenses, riders, recentIds, toasts, closing, collectingId, editingOrder],
   )
 
   return <PosContext.Provider value={value}>{children}</PosContext.Provider>

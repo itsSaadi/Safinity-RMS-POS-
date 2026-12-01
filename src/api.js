@@ -6,6 +6,9 @@ const BRANCH_KEY = 'orra.pos.branch'
 const CART_KEY = 'orra.pos.cart'
 const USER_KEY = 'orra.pos.user'
 const DESK_KEY = 'orra.pos.desk'
+const BRANCHES_KEY = 'orra.pos.branches'
+const ORDERS_KEY = 'orra.pos.orders'
+const READ_KEY = 'orra.pos.reads'
 
 let accessToken = null
 let accessExpiresAt = 0
@@ -107,6 +110,58 @@ export function clearStoredDesk(branchId) {
   }
 }
 
+function readJson(key) {
+  try {
+    return JSON.parse(sessionStorage.getItem(key) || 'null')
+  } catch {
+    return null
+  }
+}
+
+function writeJson(key, value) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // The tab still works if storage is full.
+  }
+}
+
+export function rememberUser(person) {
+  if (person) sessionStorage.setItem(USER_KEY, JSON.stringify(person))
+}
+
+export function getStoredBranches() {
+  return readJson(BRANCHES_KEY)
+}
+
+export function setStoredBranches(list) {
+  writeJson(BRANCHES_KEY, { savedAt: Date.now(), list })
+}
+
+export function getStoredOrders(branchId) {
+  if (!branchId) return null
+  const all = readJson(ORDERS_KEY) || {}
+  return all[String(branchId)] || null
+}
+
+export function setStoredOrders(branchId, orders) {
+  if (!branchId) return
+  const all = readJson(ORDERS_KEY) || {}
+  all[String(branchId)] = { savedAt: Date.now(), orders }
+  writeJson(ORDERS_KEY, all)
+}
+
+export function getStoredRead(key) {
+  const all = readJson(READ_KEY) || {}
+  return all[key] || null
+}
+
+export function setStoredRead(key, data) {
+  const all = readJson(READ_KEY) || {}
+  all[key] = { savedAt: Date.now(), data }
+  writeJson(READ_KEY, all)
+}
+
 function setSession(bundle) {
   accessToken = bundle.accessToken || bundle.token || null
   accessExpiresAt = Date.now() + (Number(bundle.expiresIn) || 900) * 1000
@@ -120,6 +175,29 @@ function clearSession() {
   sessionStorage.removeItem(REFRESH_KEY)
   sessionStorage.removeItem(USER_KEY)
   sessionStorage.removeItem(DESK_KEY)
+  sessionStorage.removeItem(BRANCHES_KEY)
+  sessionStorage.removeItem(ORDERS_KEY)
+  sessionStorage.removeItem(READ_KEY)
+}
+
+const inflightGet = new Map()
+const recentGet = new Map()
+let netFails = 0
+
+export function serverIsPaused() {
+  return netFails >= 2
+}
+
+export function resetServerPause() {
+  netFails = 0
+}
+
+export function clearGetCache() {
+  recentGet.clear()
+}
+
+function offlineError(message = 'Server is not reachable') {
+  return Object.assign(new Error(message), { status: 0 })
 }
 
 function unwrap(json) {
@@ -156,20 +234,22 @@ export async function login(email, password) {
 export async function refreshSession() {
   const refreshToken = getRefreshToken()
   if (!refreshToken) throw new Error('No refresh token')
+  if (netFails >= 2) throw offlineError()
   if (!refreshPromise) {
     refreshPromise = (async () => {
-      const response = await fetch(`${API}/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
-      })
       try {
+        const response = await fetch(`${API}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken }),
+        })
         const data = await parse(response)
         setSession(data)
+        netFails = 0
         return data.user
       } catch (error) {
-        clearSession()
-        throw error
+        if (error.status === 401 || error.status === 403) clearSession()
+        throw error.status != null && error.status !== 0 ? error : offlineError(error.message)
       } finally {
         refreshPromise = null
       }
@@ -388,6 +468,17 @@ export async function updateOrderStatus(id, status) {
     method: 'PATCH',
     body: JSON.stringify({ status }),
   })
+}
+
+/** Paid and handed off. Today's list hides these while online. */
+export function isPackedOrder(order) {
+  if (!order) return false
+  const status = String(order.apiStatus || '').toUpperCase()
+  const prep = String(order.prepStatus || '').toLowerCase()
+  const paid = String(order.paymentStatus || '').toLowerCase() === 'paid'
+  const dispatched = status === 'DISPATCHED' || prep === 'dispatched'
+  const cancelled = status === 'CANCELLED' || prep === 'cancelled'
+  return !cancelled && paid && dispatched
 }
 
 /** Today's list keeps an order until it is both paid and dispatched. Cancelled orders leave immediately. */
@@ -636,29 +727,36 @@ export function mapPaymentTypes(rows = []) {
 
 export async function probeNetwork() {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return false
+  if (netFails >= 2) return false
   if (!hasSession() && !accessToken) return true
+  if (!accessToken) {
+    try {
+      await refreshSession()
+      return true
+    } catch {
+      return false
+    }
+  }
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), 4000)
   try {
-    if (!accessToken || Date.now() > accessExpiresAt - 30_000) {
-      if (getRefreshToken()) await refreshSession()
-    }
-    if (!accessToken) return false
     const response = await fetch(`${API}/auth/me`, {
       method: 'GET',
       cache: 'no-store',
       signal: controller.signal,
       headers: { Authorization: `Bearer ${accessToken}` },
     })
+    if (response.status > 0) netFails = 0
     return response.status > 0
   } catch {
+    netFails += 1
     return false
   } finally {
     window.clearTimeout(timer)
   }
 }
 
-export async function api(path, options = {}) {
+async function send(path, options) {
   if (!accessToken || Date.now() > accessExpiresAt - 30_000) {
     if (getRefreshToken()) await refreshSession()
   }
@@ -669,20 +767,55 @@ export async function api(path, options = {}) {
     Authorization: `Bearer ${accessToken}`,
     ...(options.headers || {}),
   }
-
-  const response = await fetch(`${API}${path}`, { ...options, headers })
+  let response
+  try {
+    response = await fetch(`${API}${path}`, { method: options.method, body: options.body, headers })
+  } catch (error) {
+    throw offlineError(error.message)
+  }
   if (response.status === 401 && getRefreshToken()) {
     await refreshSession()
-    const retry = await fetch(`${API}${path}`, {
-      ...options,
-      headers: {
-        ...headers,
-        Authorization: `Bearer ${accessToken}`,
-      },
-    })
-    return parse(retry)
+    try {
+      response = await fetch(`${API}${path}`, {
+        method: options.method,
+        body: options.body,
+        headers: { ...headers, Authorization: `Bearer ${accessToken}` },
+      })
+    } catch (error) {
+      throw offlineError(error.message)
+    }
   }
   return parse(response)
+}
+
+export async function api(path, options = {}) {
+  const method = String(options.method || 'GET').toUpperCase()
+  const key = `${method} ${path}`
+  if (method === 'GET' && !options.fresh) {
+    const live = inflightGet.get(key)
+    if (live) return live
+    const recent = recentGet.get(key)
+    if (recent && Date.now() - recent.at < 3000) return recent.value
+  }
+  if (netFails >= 2 && !options.bypassPause) throw offlineError()
+
+  const run = (async () => {
+    try {
+      const data = await send(path, options)
+      netFails = 0
+      if (method === 'GET') recentGet.set(key, { at: Date.now(), value: data })
+      return data
+    } catch (error) {
+      if (error.status == null || error.status === 0) netFails += 1
+      throw error
+    }
+  })()
+
+  if (method === 'GET') {
+    inflightGet.set(key, run)
+    run.finally(() => inflightGet.delete(key)).catch(() => {})
+  }
+  return run
 }
 
 export function hasSession() {

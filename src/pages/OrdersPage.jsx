@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ChevronDown, CreditCard, LayoutGrid, Pencil, Rows3, Search } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { channelFromOrderCode, fetchOrdersInRange, isClosedOnToday, mapOrder } from '../api'
+import { channelFromOrderCode, fetchOrdersInRange, isClosedOnToday, isPackedOrder, mapOrder } from '../api'
 import { usePos } from '../context/PosContext'
 import { formatTime, itemsLabel, localDayEnd, localDayStart, orderLabel, pkr, prepLabel, sameDay, typeLabel } from '../utils/format'
 import Badge from '../components/ui/Badge'
@@ -73,7 +73,7 @@ function endOfLocalDayIso(value) {
 }
 
 export default function OrdersPage({ source = 'today' }) {
-  const { orders, history, orderTypes, loadOrders, ordersLoading, branchId, user, setPrepStatus, startCollect, startEditOrder, canEditOrder } = usePos()
+  const { orders, history, orderTypes, loadOrders, ordersLoading, branchId, user, setPrepStatus, startCollect, startEditOrder, canEditOrder, offline } = usePos()
   const navigate = useNavigate()
   const readOnly = source === 'history'
   const preps = readOnly ? historyPreps : todayPreps
@@ -88,13 +88,16 @@ export default function OrdersPage({ source = 'today' }) {
   const [rangeLoading, setRangeLoading] = useState(false)
   const [rangeError, setRangeError] = useState('')
   const [active, setActive] = useState(null)
-  const pool = readOnly
-    ? (ranged ?? history)
-    : orders.filter((order) => !isClosedOnToday(order))
-
-  useEffect(() => {
-    if (branchId) loadOrders().catch(() => {})
-  }, [branchId, source])
+  const pool = useMemo(() => {
+    if (readOnly) return ranged ?? history
+    const open = orders.filter((order) => !isClosedOnToday(order))
+    if (!offline) return open
+    const seen = new Set(open.map((order) => order.id))
+    const packed = history.filter((order) => (
+      !seen.has(order.id) && isPackedOrder(order) && sameDay(order.createdAt, Date.now())
+    ))
+    return [...open, ...packed].sort((a, b) => b.createdAt - a.createdAt)
+  }, [readOnly, ranged, history, orders, offline])
 
   useEffect(() => {
     if (!readOnly) return undefined
@@ -186,7 +189,7 @@ export default function OrdersPage({ source = 'today' }) {
           {(ordersLoading || rangeLoading) && <p className="mt-1 text-xs font-bold text-muted">Syncing…</p>}
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => loadOrders().catch(() => {})} className="h-10 rounded-full bg-surface px-4 text-sm font-bold shadow-card">
+          <button type="button" onClick={() => loadOrders(undefined, undefined, { force: true }).catch(() => {})} className="h-10 rounded-full bg-surface px-4 text-sm font-bold shadow-card">
             Refresh
           </button>
           <div className="flex rounded-full bg-surface p-1 shadow-card">
@@ -256,7 +259,7 @@ export default function OrdersPage({ source = 'today' }) {
           </div>
         ) : (
           <div className="overflow-x-auto rounded-[28px] bg-surface">
-            <table className="w-full min-w-[980px] text-left text-sm">
+            <table className="data-grid min-w-[980px]">
               <thead className="text-[11px] uppercase tracking-wide text-muted">
                 <tr>
                   {(readOnly
@@ -272,7 +275,7 @@ export default function OrdersPage({ source = 'today' }) {
                   const canPay = !readOnly && order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled'
                   const showEdit = !readOnly && canEditOrder(order)
                   return (
-                    <tr key={order.id} className="border-t border-line hover:bg-soft">
+                    <tr key={order.id}>
                       <td className="px-4 py-3">
                         <button type="button" onClick={() => setActive(order)} className="text-left font-extrabold hover:text-orange-500">
                           {orderLabel(order)}
@@ -383,7 +386,7 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, canEdit }
       </div>
       <p className="shrink-0 truncate px-3 pb-2 text-[11px] text-muted">
         {formatTime(order.createdAt)} · {order.table || order.externalRef || 'Counter'}
-        {order.offline ? ' · waiting to send' : ''}
+        {(order.offline || order.pendingSync) ? ' · waiting to send' : ''}
         {order.syncError ? ` · ${order.syncError}` : ''}
         {order.balance > 0 ? ` · due ${pkr(order.balance)}` : ''}
       </p>

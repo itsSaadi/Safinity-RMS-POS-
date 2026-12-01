@@ -2,8 +2,8 @@ import { Wifi, WifiOff } from 'lucide-react'
 import { usePos } from '../context/PosContext'
 
 export default function OfflineToggle({ compact = false }) {
-  const { offline, syncing, offlineQueue, toggleOffline } = usePos()
-  const count = offlineQueue.length
+  const { offline, syncing, offlineQueue, orderPatches, toggleOffline } = usePos()
+  const count = offlineQueue.length + (orderPatches?.length || 0)
   const label = syncing ? 'Sending' : offline ? 'Offline' : 'Online'
   return (
     <button
@@ -24,8 +24,8 @@ export default function OfflineToggle({ compact = false }) {
 }
 
 export function OfflineBar() {
-  const { offline, networkOnline, offlineQueue, syncing, toggleOffline, retrySync } = usePos()
-  const count = offlineQueue.length
+  const { offline, networkOnline, offlineQueue, orderPatches, syncing, toggleOffline, retrySync } = usePos()
+  const count = offlineQueue.length + (orderPatches?.length || 0)
   if (!offline && !count && !syncing) return null
   const waiting = `${count} order${count === 1 ? '' : 's'}`
   const text = syncing

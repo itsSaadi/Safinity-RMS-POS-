@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Armchair, Bike, Check, Users } from 'lucide-react'
-import { authorizeItemReduce, groupTablesByFloor, isClosedOnToday, isTableLocked } from '../api'
+import { authorizeItemReduce, groupTablesByFloor, isClosedOnToday, isPackedOrder, isTableLocked } from '../api'
 import { channelFromOrderCode } from '../api'
 import { notifications } from '../data/seed'
 import { resolveTaxPercent, summarize, usePos } from '../context/PosContext'
 import { choiceGroupError, choiceHint, choiceIds, groupLimits, hydrateChoiceMap, lineGroups, stateKey, toggleGroupChoice } from '../utils/choices'
-import { formatTime, itemsLabel, lineMeta, numericText, orderLabel, prepLabel } from '../utils/format'
+import { formatTime, itemsLabel, lineMeta, numericText, orderLabel, prepLabel, sameDay } from '../utils/format'
 import { INVOICE_TYPES, kitchenAdditions, preparePrintWindow, printInvoice, printKitchenAdditions } from '../utils/printInvoice'
 import Button from './Button'
 import Chip from './Chip'
@@ -1042,12 +1042,18 @@ function PrintDialog({ close }) {
 }
 
 function TicketList({ close, mode }) {
-  const { orders, history } = usePos()
+  const { orders, history, offline } = usePos()
   const navigate = useNavigate()
   const rows = useMemo(() => {
     if (mode === 'history') return history
-    return orders.filter((order) => !isClosedOnToday(order))
-  }, [history, mode, orders])
+    const open = orders.filter((order) => !isClosedOnToday(order))
+    if (!offline) return open
+    const seen = new Set(open.map((order) => order.id))
+    const packed = history.filter((order) => (
+      !seen.has(order.id) && isPackedOrder(order) && sameDay(order.createdAt, Date.now())
+    ))
+    return [...open, ...packed].sort((a, b) => b.createdAt - a.createdAt)
+  }, [history, mode, orders, offline])
 
   return (
     <Modal

@@ -83,17 +83,13 @@ function playReadyBell() {
 }
 
 export default function KitchenPage() {
-  const { orders, setPrepStatus, setItemReady, loadOrders, ordersLoading, branchId } = usePos()
+  const { orders, setPrepStatus, setItemReady, loadOrders, ordersLoading } = usePos()
   const [station, setStation] = useState('All')
   const [now, setNow] = useState(Date.now())
   const [ringing, setRinging] = useState(false)
   const [dragId, setDragId] = useState(null)
   const [overColumn, setOverColumn] = useState(null)
   const seenReady = useRef(null)
-
-  useEffect(() => {
-    if (branchId) loadOrders().catch(() => {})
-  }, [branchId])
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000)
@@ -156,7 +152,7 @@ export default function KitchenPage() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => loadOrders().catch(() => {})}
+            onClick={() => loadOrders(undefined, undefined, { force: true }).catch(() => {})}
             className="rounded-full bg-white px-4 py-2 text-xs font-extrabold shadow-card dark:bg-white/10"
           >
             Refresh
@@ -260,7 +256,7 @@ function Ticket({ order, now, station, action, onAdvance, onItem, dragging, onDr
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-1">
         <span className="text-[10px] font-extrabold uppercase tracking-wide text-orange-700 dark:text-orange-200">{prepLabel(order.prepStatus)}</span>
-        {order.offline && <span className="text-[10px] font-extrabold uppercase tracking-wide text-[#b45309]">Waiting to send</span>}
+        {(order.offline || order.pendingSync) && <span className="text-[10px] font-extrabold uppercase tracking-wide text-[#b45309]">Waiting to send</span>}
         <span className="text-[10px] font-extrabold uppercase tracking-wide text-orange-700 dark:text-orange-200">{typeLabel(order.type)}</span>
         {order.table && <span className="text-[10px] font-bold uppercase text-stone-500">{order.table}</span>}
         {late && <span className="text-[10px] font-extrabold uppercase text-red-600">Late</span>}
