@@ -3,7 +3,7 @@ import { Banknote, Check, CreditCard, Smartphone, Wallet, X } from 'lucide-react
 import { useNavigate } from 'react-router-dom'
 import { resolveTaxPercent, summarize, usePos } from '../../context/PosContext'
 import { lineMeta, numericText, orderLabel, pkr } from '../../utils/format'
-import { INVOICE_TYPES, preparePrintWindow, printInvoice } from '../../utils/printInvoice'
+import { INVOICE_TYPES, kitchenAdditions, preparePrintWindow, printInvoice, printKitchenAdditions } from '../../utils/printInvoice'
 import Overlay from '../ui/Overlay'
 import DealLines from '../ui/DealLines'
 
@@ -88,8 +88,10 @@ export default function CheckoutModal({ onClose }) {
       cardAmount: method === 'card' ? totals.total : method === 'mixed' ? cardNum : 0,
       balance: method === 'credit' ? Math.max(0, totals.total - receivedNum) : 0,
     }
+    const lineSnapshot = cart.lines
+    const additions = editing ? kitchenAdditions(lineSnapshot) : null
     let kitchenWindow = null
-    if (!editing) {
+    if (!editing || additions.length) {
       try {
         kitchenWindow = preparePrintWindow()
       } catch (error) {
@@ -103,12 +105,14 @@ export default function CheckoutModal({ onClose }) {
       const order = await placeOrder({ ...payment, wallet, txn })
       if (kitchenWindow) {
         try {
-          printInvoice('kitchen', order, {
+          const printCtx = {
             user,
             branchLabel,
             restaurant: user?.restaurant || {},
             productById,
-          }, kitchenWindow)
+          }
+          if (wasEditing) printKitchenAdditions(order, lineSnapshot, printCtx, kitchenWindow)
+          else printInvoice('kitchen', order, printCtx, kitchenWindow)
         } catch (error) {
           kitchenWindow.close()
           toast(error.message || 'Could not print the kitchen ticket', 'bad')
@@ -208,7 +212,9 @@ export default function CheckoutModal({ onClose }) {
             <Mini label="Discount" value={pkr(totals.discount)} />
             <Mini label={totals.taxInclusive ? `Tax incl. (${totals.taxPercent}%)` : `Tax (${totals.taxPercent}%)`} value={pkr(totals.tax)} />
             <Mini label="Service" value={pkr(totals.service || 0)} />
-            <Mini label="Delivery" value={pkr(totals.delivery)} />
+            {['delivery', 'foodpanda', 'bite'].includes(orderChannel) && (
+              <Mini label="Delivery" value={`RS ${Math.round(Number(totals.delivery) || 0).toLocaleString('en-PK')}`} />
+            )}
           </div>
           <p className="mt-3 font-display text-3xl leading-none text-orange-500">{pkr(totals.total)}</p>
         </div>

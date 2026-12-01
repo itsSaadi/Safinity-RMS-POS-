@@ -1,4 +1,4 @@
-import { dealContents, formatTime, lineMeta, orderLabel, typeLabel } from './format'
+import { dealContents, formatDateTime, formatShortDate, formatTime, lineMeta, orderLabel, typeLabel } from './format'
 
 function money(value) {
   const amount = Math.round(Number(value) || 0)
@@ -25,8 +25,8 @@ function shopInfo(ctx = {}) {
 
 function metaRows(order, user) {
   const created = order.createdAt ? new Date(order.createdAt) : new Date()
-  const date = created.toLocaleDateString('en-GB')
-  const time = formatTime(order.createdAt || Date.now())
+  const date = formatShortDate(created)
+  const time = formatTime(created)
   return {
     left: [
       ['Name', order.customer || 'Walk-in'],
@@ -207,7 +207,7 @@ function buildCustomerHtml(order, ctx) {
     <div class="status">${paid ? 'PAID' : 'UNPAID'}</div>
     <div class="footer">
       <div>Powered By Safinity RMS</div>
-      <div>${esc(new Date().toLocaleString('en-GB'))}</div>
+      <div>${esc(formatDateTime(new Date()))}</div>
     </div>
   `)
 }
@@ -231,29 +231,42 @@ function buildProvisionHtml(order, ctx) {
     <div class="status">${paid ? 'PAID' : 'UNPAID'}</div>
     <div class="footer">
       <div>Powered By Safinity RMS</div>
-      <div>${esc(new Date().toLocaleString('en-GB'))}</div>
+      <div>${esc(formatDateTime(new Date()))}</div>
     </div>
   `)
 }
 
-function buildKitchenHtml(order, ctx) {
-  const meta = metaRows(order, ctx.user)
-  return shell(`Kitchen Ticket ${orderLabel(order)}`, `
-    <div class="center title">Kitchen Ticket</div>
-    <div class="grid meta">
-      <div>${meta.left.map(([k, v]) => `<div><span class="label">${esc(k)}:</span> ${esc(v)}</div>`).join('')}</div>
-      <div>${meta.right.map(([k, v]) => `<div><span class="label">${esc(k)}:</span> ${esc(v)}</div>`).join('')}</div>
-    </div>
-    <hr class="dash" />
-    <div class="order-no">Order No ${esc(orderLabel(order))}</div>
-    <div class="heads"><span>Items</span><span>Qty</span></div>
-    ${itemLinesHtml(order, { showPrice: false })}
-    ${order.notes ? `<hr class="dash" /><div class="note"><strong>Order notes:</strong> ${esc(order.notes)}</div>` : ''}
-    <hr class="dash" />
-    <div class="footer">
-      <div>${esc(new Date().toLocaleString('en-GB'))}</div>
-    </div>
-  `)
+export function itemSignature(line) {
+  const names = [...(line?.choices || []), ...(line?.addons || [])]
+    .map((name) => String(name).trim().toLowerCase())
+    .filter(Boolean)
+    .sort()
+  return [
+    String(line?.productId || line?.name || ''),
+    String(line?.variationId || line?.variation || ''),
+    names.join(','),
+  ].join('|')
+}
+
+/** Lines the kitchen has not already received: new rows, changed rows, and extra quantity. */
+export function kitchenAdditions(lines = []) {
+  return lines.flatMap((line) => {
+    const qty = Math.max(1, Number(line.qty) || 1)
+    if (!line.fromOrder) return [{ ...line, qty }]
+    const same = itemSignature(line) === line.originalKey
+    if (!same) return [{ ...line, qty }]
+    const extra = qty - (Number(line.originalQty) || 0)
+    if (extra <= 0) return []
+    return [{ ...line, qty: extra }]
+  })
+}
+
+function buildKitchenHtml(order) {
+  const items = (order.items || []).map((item) => {
+    const qty = Math.max(1, Number(item.qty) || 1)
+    return `<div class="name">${esc(qty)} x ${esc(item.name)}</div>`
+  }).join('')
+  return shell('Kitchen', items || '<div class="name">No items</div>')
 }
 
 function attachDealLines(order, ctx) {
@@ -276,8 +289,8 @@ export const INVOICE_TYPES = [
 ]
 
 /** Open during the click, before any await, so the invoice is not blocked. */
-export function preparePrintWindow() {
-  const win = window.open('about:blank', '_blank', 'width=480,height=760')
+export function preparePrintWindow(features = 'width=480,height=760') {
+  const win = window.open('about:blank', '_blank', features)
   if (!win) throw new Error('Allow pop-ups to print invoices')
   return win
 }
@@ -302,4 +315,152 @@ export function printInvoice(type, order, ctx = {}, target) {
   }
   if (ready) ready.location.href = url
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+function rs(value) {
+  const amount = Math.round(Number(value) || 0)
+  return `RS ${amount.toLocaleString('en-PK')}`
+}
+
+function reportDate(from, to) {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  const label = (value) => {
+    const [year, month, day] = String(value || '').split('-')
+    const index = Number(month) - 1
+    if (!year || !months[index] || !day) return String(value || '')
+    return `${day} ${months[index]} ${year}`
+  }
+  if (!from || from === to) return label(from || to)
+  return `${label(from)} – ${label(to)}`
+}
+
+function reportRows(rows) {
+  return rows.map(([label, value, strong]) => `
+    <tr class="${strong ? 'strong' : ''}">
+      <td>${esc(label)}</td>
+      <td class="num">${esc(value)}</td>
+    </tr>
+  `).join('')
+}
+
+function buildSalesReportHtml(report) {
+  const summary = report.summary || {}
+  const expenses = report.expenses || []
+  const items = report.items || []
+  const payments = report.payments || []
+  const expenseTotal = expenses.reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Sales report</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; }
+    .sheet { width: 720px; max-width: 100%; margin: 0 auto; padding: 28px 32px 40px; }
+    h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: 0.04em; }
+    .meta, .grid, .items { width: 100%; border-collapse: collapse; }
+    .meta td { padding: 3px 0; font-size: 13px; }
+    .meta td:first-child { width: 120px; color: #444; }
+    h2 { margin: 22px 0 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+    .grid td, .items th, .items td { padding: 6px 0; font-size: 13px; vertical-align: top; }
+    .grid td:first-child, .items th:first-child, .items td:first-child { text-align: left; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .items th { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #444; border-bottom: 1px solid #111; }
+    .items td { border-bottom: 1px solid #e5e5e5; }
+    .strong td { font-weight: 700; border-top: 1px solid #111; border-bottom: 0; }
+    .empty { margin: 0; font-size: 13px; color: #555; }
+    @media print {
+      body { margin: 0; }
+      .sheet { width: auto; padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <h1>SALES REPORT</h1>
+    <table class="meta">
+      <tr><td>Cashier</td><td>${esc(report.cashier || 'Cashier')}</td></tr>
+      <tr><td>Date</td><td>${esc(reportDate(report.from, report.to))}</td></tr>
+      ${report.branch ? `<tr><td>Branch</td><td>${esc(report.branch)}</td></tr>` : ''}
+    </table>
+
+    <h2>Sales</h2>
+    <table class="grid">
+      ${reportRows([
+        ['Orders', String(summary.orderCount || 0)],
+        ['Gross sales', rs(summary.grossSales)],
+        ['Collected', rs(summary.collected)],
+        ['Discount', rs(summary.discountAmount)],
+        ['Tax', rs(summary.taxAmount)],
+        ['Service', rs(summary.serviceCharge)],
+        ['Delivery', rs(summary.deliveryCharge)],
+        ['Expenses', rs(summary.expenses)],
+        ['Net sales', rs(summary.netSales), true],
+      ])}
+    </table>
+
+    ${payments.length ? `
+      <h2>Payments</h2>
+      <table class="items">
+        <thead><tr><th>Type</th><th class="num">Orders</th><th class="num">Collected</th></tr></thead>
+        <tbody>
+          ${payments.map((row) => `<tr><td>${esc(row.paymentTypeName || 'Payment')}</td><td class="num">${esc(row.orderCount || 0)}</td><td class="num">${esc(rs(row.collected ?? row.sales))}</td></tr>`).join('')}
+        </tbody>
+      </table>
+    ` : ''}
+
+    <h2>Expenses</h2>
+    ${expenses.length ? `
+      <table class="items">
+        <thead><tr><th>Date</th><th>Expense</th><th class="num">Amount</th></tr></thead>
+        <tbody>
+          ${expenses.map((row) => `<tr><td>${esc(row.expenseDate || '')}</td><td>${esc([row.title, row.category].filter(Boolean).join(' · '))}</td><td class="num">${esc(rs(row.amount))}</td></tr>`).join('')}
+          <tr class="strong"><td colspan="2">Total</td><td class="num">${esc(rs(expenseTotal))}</td></tr>
+        </tbody>
+      </table>
+    ` : `<p class="empty">No expenses. Total ${esc(rs(summary.expenses))}</p>`}
+
+    <h2>Items sold</h2>
+    ${items.length ? `
+      <table class="items">
+        <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Amount</th></tr></thead>
+        <tbody>
+          ${items.map((row) => `<tr><td>${esc(row.name || 'Item')}</td><td class="num">${esc(row.quantity || 0)}</td><td class="num">${esc(rs(row.revenue))}</td></tr>`).join('')}
+          <tr class="strong"><td>Total</td><td class="num">${esc(items.reduce((sum, row) => sum + (Number(row.quantity) || 0), 0))}</td><td class="num">${esc(rs(items.reduce((sum, row) => sum + (Number(row.revenue) || 0), 0)))}</td></tr>
+        </tbody>
+      </table>
+    ` : '<p class="empty">No items sold.</p>'}
+  </div>
+  <script>
+    function goPrint() { try { window.focus(); window.print(); } catch (e) {} }
+    if (document.readyState === 'complete') setTimeout(goPrint, 250);
+    else window.addEventListener('load', function () { setTimeout(goPrint, 250); });
+  </script>
+</body>
+</html>`
+}
+
+export function printSalesReport(report, target) {
+  const blob = new Blob([buildSalesReportHtml(report)], { type: 'text/html;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const ready = target && !target.closed ? target : null
+  const win = ready || window.open(url, '_blank', 'width=760,height=900')
+  if (!win) {
+    URL.revokeObjectURL(url)
+    throw new Error('Allow pop-ups to print the report')
+  }
+  if (ready) ready.location.href = url
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+/** Kitchen slip for an edited order: new lines only, not the dishes already fired. */
+export function printKitchenAdditions(order, lines, ctx = {}, target) {
+  const items = kitchenAdditions(lines)
+  if (!items.length) {
+    if (target && !target.closed) target.close()
+    return false
+  }
+  printInvoice('kitchen', { ...order, items, notes: '' }, { ...ctx, addedOnly: true }, target)
+  return true
 }

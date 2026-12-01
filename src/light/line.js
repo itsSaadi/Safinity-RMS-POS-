@@ -1,17 +1,13 @@
-import { choiceIds } from '../utils/choices'
+import { choiceIds, lineGroups, stateKey } from '../utils/choices'
 import { dealContents } from '../utils/format'
-
-function activeGroups(product, variation) {
-  return [...(product.choiceGroups || []), ...((variation?.choiceGroups) || [])]
-}
 
 export function buildLine(product, draft = {}) {
   const variationId = draft.variationId ?? product.variations[0]?.id ?? null
   const variation = product.variations.find((item) => item.id === variationId) || null
   const choiceMap = draft.choiceMap || {}
-  const groups = activeGroups(product, variation)
+  const groups = lineGroups(product, variation)
   const chosen = groups.flatMap((group) => {
-    const picked = new Set(choiceIds(choiceMap[group.id]))
+    const picked = new Set(choiceIds(choiceMap[stateKey(group)]))
     return group.options
       .filter((item) => picked.has(String(item.id)))
       .map((option) => ({ group: group.name, ...option }))
@@ -35,6 +31,14 @@ export function buildLine(product, draft = {}) {
     variationPrice: variation ? (product.price + (variation.price || 0)) : null,
     itemPrice: product.price + (variation?.price || 0),
     choiceMap,
+    choiceGroups: groups.map((group) => ({
+      id: group.id,
+      instanceKey: group.instanceKey || group.id,
+      name: group.name,
+      owner: group.owner || '',
+      minChoices: group.minChoices,
+      maxChoices: group.maxChoices,
+    })),
     choices: chosen.map((item) => item.name),
     choiceDetails: chosen.map((item) => ({ name: item.name, price: item.price || 0 })),
     addonIds,

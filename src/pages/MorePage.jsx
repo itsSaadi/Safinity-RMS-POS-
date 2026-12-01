@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { BarChart3, Bike, Landmark, Receipt, Settings, Wallet } from 'lucide-react'
+import { isCashier } from '../api'
 import { usePos } from '../context/PosContext'
 import { orderLabel, pkr } from '../utils/format'
 
@@ -13,8 +14,15 @@ const tiles = [
 ]
 
 export default function MorePage() {
-  const { orders } = usePos()
+  const { orders, user } = usePos()
+  const cashier = isCashier(user)
   const latest = orders[0]
+  const links = tiles.map((tile) => {
+    if (!cashier) return tile
+    if (tile.to === '/stats') return { ...tile, copy: 'Today’s sales' }
+    if (tile.to === '/expenses') return { ...tile, copy: 'Today’s costs' }
+    return tile
+  })
 
   return (
     <div className="h-full overflow-y-auto px-4 py-4 pb-24 md:px-6">
@@ -29,7 +37,7 @@ export default function MorePage() {
         </p>
       </div>
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
-        {tiles.map((tile) => (
+        {links.map((tile) => (
           <Link
             key={tile.to}
             to={tile.to}

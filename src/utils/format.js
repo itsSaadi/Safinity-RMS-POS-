@@ -3,27 +3,97 @@ export function pkr(value) {
   return `Rs ${amount.toLocaleString('en-PK')}`
 }
 
+/** Pakistan time. Every clock, ticket, and “today” in the app uses this, not the server’s UTC. */
+export const APP_TIME_ZONE = 'Asia/Karachi'
+
+function asDate(value) {
+  const date = value instanceof Date ? value : new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+function zonedParts(value) {
+  const date = asDate(value)
+  if (!date) return null
+  const bag = {}
+  for (const part of new Intl.DateTimeFormat('en-US', {
+    timeZone: APP_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date)) {
+    if (part.type !== 'literal') bag[part.type] = part.value
+  }
+  if (bag.hour === '24') bag.hour = '00'
+  return bag
+}
+
+export function localYmd(value = new Date()) {
+  const parts = zonedParts(value)
+  if (!parts) return ''
+  return `${parts.year}-${parts.month}-${parts.day}`
+}
+
+/** A stored calendar day stays as-is. A server timestamp becomes the Pakistan calendar day. */
+export function localDateOnly(value) {
+  const raw = String(value || '').trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw
+  return localYmd(raw)
+}
+
+/** Start and end of a Pakistan calendar day, as real instants. */
+export function localDayStart(ymd) {
+  const [year, month, day] = String(ymd).split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, day, -5, 0, 0, 0))
+}
+
+export function localDayEnd(ymd) {
+  const [year, month, day] = String(ymd).split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, day, 18, 59, 59, 999))
+}
+
 export function greeting(date = new Date()) {
-  const hour = date.getHours()
+  const hour = Number(zonedParts(date)?.hour ?? 0)
   if (hour < 12) return 'Good morning'
   if (hour < 17) return 'Good afternoon'
   return 'Good evening'
 }
 
 export function formatClock(date) {
-  return date.toLocaleTimeString('en-PK', { hour: 'numeric', minute: '2-digit' })
+  const stamp = asDate(date)
+  if (!stamp) return ''
+  return stamp.toLocaleTimeString('en-PK', { timeZone: APP_TIME_ZONE, hour: 'numeric', minute: '2-digit' })
 }
 
 export function formatDate(date) {
-  return date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+  const stamp = asDate(date)
+  if (!stamp) return ''
+  return stamp.toLocaleDateString('en-GB', { timeZone: APP_TIME_ZONE, weekday: 'short', day: 'numeric', month: 'short' })
+}
+
+export function formatShortDate(value) {
+  const stamp = asDate(value)
+  if (!stamp) return ''
+  return stamp.toLocaleDateString('en-GB', { timeZone: APP_TIME_ZONE })
 }
 
 export function formatTime(timestamp) {
-  return new Date(timestamp).toLocaleTimeString('en-PK', { hour: 'numeric', minute: '2-digit' })
+  const stamp = asDate(timestamp)
+  if (!stamp) return ''
+  return stamp.toLocaleTimeString('en-PK', { timeZone: APP_TIME_ZONE, hour: 'numeric', minute: '2-digit' })
+}
+
+export function formatDateTime(value) {
+  const stamp = asDate(value)
+  if (!stamp) return ''
+  return `${formatShortDate(stamp)}, ${formatTime(stamp)}`
 }
 
 export function formatDay(timestamp) {
-  return new Date(timestamp).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+  return formatDate(timestamp)
 }
 
 export function elapsedLabel(from, now = Date.now()) {
@@ -34,9 +104,9 @@ export function elapsedLabel(from, now = Date.now()) {
 }
 
 export function sameDay(a, b) {
-  const left = new Date(a)
-  const right = new Date(b)
-  return left.getFullYear() === right.getFullYear() && left.getMonth() === right.getMonth() && left.getDate() === right.getDate()
+  const left = localYmd(a)
+  const right = localYmd(b)
+  return Boolean(left) && left === right
 }
 
 export function uid(prefix = 'id') {
@@ -79,10 +149,8 @@ export function orderLabel(order) {
     return number
   }
   if (order?.createdAt) {
-    const stamp = new Date(order.createdAt)
-    const hh = String(stamp.getHours()).padStart(2, '0')
-    const mm = String(stamp.getMinutes()).padStart(2, '0')
-    return `Ticket ${hh}${mm}`
+    const parts = zonedParts(order.createdAt)
+    if (parts) return `Ticket ${parts.hour}${parts.minute}`
   }
   return 'Ticket'
 }
@@ -118,13 +186,13 @@ export function prepLabel(status) {
     new: 'Received',
     received: 'Received',
     preparing: 'Preparing',
-    ready: 'Preparing',
+    ready: 'Ready',
     dispatched: 'Dispatched',
     cancelled: 'Cancelled',
     PENDING: 'Received',
     RECEIVED: 'Received',
     PREPARING: 'Preparing',
-    READY: 'Preparing',
+    READY: 'Ready',
     DISPATCHED: 'Dispatched',
     CANCELLED: 'Cancelled',
   }

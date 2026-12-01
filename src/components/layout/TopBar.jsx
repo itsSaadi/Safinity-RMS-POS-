@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { Bell, ChefHat, ClipboardList, Home, LayoutGrid, LogOut, MapPin, Maximize2, Minimize2, Moon, RefreshCw, Sun } from 'lucide-react'
+import { Bell, ChefHat, ClipboardList, Home, LayoutGrid, LogOut, MapPin, Maximize2, Minimize2, RefreshCw } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { employee, restaurant } from '../../data/catalog'
 import { notifications } from '../../data/seed'
@@ -25,7 +25,7 @@ function linkActive(path, link) {
 }
 
 export default function TopBar() {
-  const { theme, setTheme, signOut, user, branchLabel, refreshDesk, refreshing } = usePos()
+  const { theme, signOut, user, branchLabel, refreshDesk, refreshing } = usePos()
   const lightBar = useLayout() === 'light' && theme !== 'dark'
   const person = user?.name || employee.name
   const role = user?.role_name || employee.role
@@ -98,9 +98,6 @@ export default function TopBar() {
         </IconButton>
         <IconButton light={lightBar} label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={toggleFull}>
           {full ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-        </IconButton>
-        <IconButton light={lightBar} label="Theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-          {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
         </IconButton>
         <button type="button" onClick={() => setOpen(open === 'profile' ? null : 'profile')} className={`ml-1 flex items-center gap-2 rounded-full py-1 pl-1 pr-3 ${lightBar ? 'border border-line bg-white' : 'bg-white/8'}`}>
           <span className="grid h-9 w-9 place-items-center rounded-full bg-orange-500 text-sm font-bold">{initials}</span>

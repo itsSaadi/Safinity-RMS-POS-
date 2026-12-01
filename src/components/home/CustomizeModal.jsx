@@ -1,16 +1,21 @@
 import { useMemo, useState } from 'react'
 import { Minus, Plus, X } from 'lucide-react'
 import { categoryName } from '../../data/catalog'
-import { choiceGroupError, choiceHint, choiceIds, groupLimits, toggleGroupChoice } from '../../utils/choices'
-import { dealContents, pkr } from '../../utils/format'
+import { choiceGroupError, choiceHint, choiceIds, groupLimits, hydrateChoiceMap, lineGroups, stateKey, toggleGroupChoice } from '../../utils/choices'
+import { pkr } from '../../utils/format'
+import { buildLine } from '../../light/line'
 import ChoicePicker from '../ui/ChoicePicker'
 import DealLines from '../ui/DealLines'
 import FoodImage from '../ui/FoodImage'
 import Overlay from '../ui/Overlay'
 
 export default function CustomizeModal({ product, line, onClose, onSave }) {
-  const [variationId, setVariationId] = useState(line?.variationId || product.variations[0]?.id || null)
-  const [choices, setChoices] = useState(line?.choiceMap || {})
+  const initialVariationId = line?.variationId || product.variations[0]?.id || null
+  const [variationId, setVariationId] = useState(initialVariationId)
+  const [choices, setChoices] = useState(() => hydrateChoiceMap(
+    lineGroups(product, product.variations.find((item) => item.id === initialVariationId) || null),
+    line?.choiceMap || {},
+  ))
   const [addonIds, setAddonIds] = useState(line?.addonIds || [])
   const [qty, setQty] = useState(line?.qty || 1)
   const [instructions, setInstructions] = useState(line?.instructions || '')
@@ -18,22 +23,13 @@ export default function CustomizeModal({ product, line, onClose, onSave }) {
 
   const variation = product.variations.find((item) => item.id === variationId) || null
   const groups = useMemo(
-    () => [...(product.choiceGroups || []), ...((variation?.choiceGroups) || [])],
-    [product.choiceGroups, variation],
+    () => lineGroups(product, variation),
+    [product, variation],
   )
-  const selectedAddons = product.addons.filter((item) => addonIds.includes(item.id))
-  const selectedChoices = groups.flatMap((group) => {
-    const picked = new Set(choiceIds(choices[group.id]))
-    return group.options
-      .filter((item) => picked.has(String(item.id)))
-      .map((option) => ({ group: group.name, ...option }))
-  })
-
-  const unitPrice = useMemo(() => {
-    const base = product.price + (variation?.price || 0)
-    const extra = selectedAddons.reduce((sum, item) => sum + item.price, 0) + selectedChoices.reduce((sum, item) => sum + (item.price || 0), 0)
-    return base + extra
-  }, [product, variation, selectedAddons, selectedChoices])
+  const preview = useMemo(
+    () => buildLine(product, { variationId, choiceMap: choices, addonIds, qty, instructions }),
+    [product, variationId, choices, addonIds, qty, instructions],
+  )
 
   const save = () => {
     const missing = choiceGroupError(groups, choices)
@@ -41,28 +37,7 @@ export default function CustomizeModal({ product, line, onClose, onSave }) {
       setError(missing)
       return
     }
-    onSave({
-      productId: product.id,
-      dealId: product.dealId || null,
-      name: product.name,
-      code: product.code,
-      image: product.image,
-      station: product.station,
-      variationId,
-      variation: variation?.name || null,
-      variationPrice: variation ? (product.price + (variation.price || 0)) : null,
-      itemPrice: product.price + (variation?.price || 0),
-      choiceMap: choices,
-      choices: selectedChoices.map((item) => item.name),
-      choiceDetails: selectedChoices.map((item) => ({ name: item.name, price: item.price || 0 })),
-      addonIds,
-      addons: selectedAddons.map((item) => item.name),
-      addonDetails: selectedAddons.map((item) => ({ name: item.name, price: item.price || 0 })),
-      instructions: instructions.trim(),
-      qty,
-      unitPrice,
-      dealLines: dealContents(product),
-    })
+    onSave(preview)
   }
 
   return (
@@ -91,12 +66,12 @@ export default function CustomizeModal({ product, line, onClose, onSave }) {
             )}
             {groups.map((group) => (
               <ChoicePicker
-                key={group.id}
+                key={stateKey(group)}
                 title={group.name}
-                hint={choiceHint(group)}
+                hint={group.owner ? `${group.owner}. ${choiceHint(group)}` : choiceHint(group)}
                 required={groupLimits(group).min > 0}
                 options={group.options}
-                selected={choiceIds(choices[group.id])}
+                selected={choiceIds(choices[stateKey(group)])}
                 onToggle={(optionId) => setChoices((current) => toggleGroupChoice(current, group, optionId))}
               />
             ))}
@@ -133,7 +108,7 @@ export default function CustomizeModal({ product, line, onClose, onSave }) {
           <div className="flex items-center justify-between gap-3 border-t border-line px-5 py-4">
             <div>
               <p className="text-xs uppercase tracking-[0.14em] text-muted">Item total</p>
-              <p className="font-display text-2xl leading-none">{pkr(unitPrice * qty)}</p>
+              <p className="font-display text-2xl leading-none">{pkr(preview.unitPrice * qty)}</p>
             </div>
             <button type="button" onClick={save} className="h-14 rounded-2xl bg-orange-500 px-8 text-base font-extrabold text-white">
               {line ? 'Update item' : 'Add to order'}

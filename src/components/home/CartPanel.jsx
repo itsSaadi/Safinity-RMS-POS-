@@ -2,12 +2,14 @@ import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Bike, Minus, Pencil, Plus, ShoppingBag, Trash2, UtensilsCrossed, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { isTableLocked } from '../../api'
+import { isTableLocked, needsItemReduceApproval } from '../../api'
 import DeliveryRadius from '../DeliveryRadius'
 import { usePos, resolveTaxPercent, summarize } from '../../context/PosContext'
 import { lineMeta, numericText, pkr } from '../../utils/format'
+import { kitchenAdditions, preparePrintWindow, printKitchenAdditions } from '../../utils/printInvoice'
 import FoodImage from '../ui/FoodImage'
 import DealLines from '../ui/DealLines'
+import { ReducePinDialog } from '../../light/dialogs'
 
 const icons = {
   'dine-in': UtensilsCrossed,
@@ -19,7 +21,7 @@ const icons = {
 
 export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
   const navigate = useNavigate()
-  const { cart, updateCart, setOrderType, setQty, removeLine, clearCart, riders, tables, waiters, zones, orderTypes, orderChannel, toast, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, orders, editingOrder, saveEditedOrder, cancelEditOrder } = usePos()
+  const { cart, updateCart, setOrderType, setQty, removeLine, clearCart, riders, tables, waiters, zones, orderTypes, orderChannel, toast, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, orders, editingOrder, saveEditedOrder, cancelEditOrder, user, branchLabel, productById } = usePos()
   const serviceTypes = orderTypes
   const selectedPayment = paymentTypes.find((item) => item.id === cart.paymentTypeId)
   const fees = { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 }
@@ -27,6 +29,32 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
   const totals = summarize(cart, resolveTaxPercent(selectedPayment, { cashTaxPercent, cardTaxPercent, method: selectedPayment?.kind }), taxInclusive, fees)
   const [confirmClear, setConfirmClear] = useState(false)
   const editing = Boolean(editingOrder?.id)
+  const needsApproval = needsItemReduceApproval(user)
+  const [pinAsk, setPinAsk] = useState(null)
+
+  const changeQty = (line, next) => {
+    const qty = Math.max(1, next)
+    if (editing && needsApproval && qty < line.qty) {
+      setPinAsk({ id: line.id, qty })
+      return
+    }
+    setQty(line.id, qty)
+  }
+
+  const dropLine = (line) => {
+    if (editing && needsApproval) {
+      setPinAsk({ id: line.id, remove: true })
+      return
+    }
+    removeLine(line.id)
+  }
+
+  const applyPin = () => {
+    if (!pinAsk) return
+    if (pinAsk.remove) removeLine(pinAsk.id)
+    else setQty(pinAsk.id, pinAsk.qty)
+    setPinAsk(null)
+  }
 
   const missing = useMemo(() => {
     if (!cart.lines.length) return 'Add a dish to start the order'
@@ -102,18 +130,18 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
                 onChange={(tableId) => updateCart({ tableId })}
               />
               <ChipRow label="Waiter" options={waiters} value={cart.waiterId} onChange={(waiterId) => updateCart({ waiterId })} />
-              <Field label="Guest name" value={cart.customer} onChange={(customer) => updateCart({ customer })} placeholder="Optional" />
+              <Field label="Customer" value={cart.customer} onChange={(customer) => updateCart({ customer })} placeholder="Optional" />
             </motion.div>
           )}
           {orderChannel === 'takeaway' && (
             <motion.div key="take" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-2">
-              <Field label="Guest name" value={cart.customer} onChange={(customer) => updateCart({ customer })} placeholder="Name on the bag" />
+              <Field label="Customer" value={cart.customer} onChange={(customer) => updateCart({ customer })} placeholder="Name on the bag" />
               <Field label="Phone" value={cart.phone} onChange={(phone) => updateCart({ phone })} placeholder="03xx" />
             </motion.div>
           )}
           {orderChannel === 'delivery' && (
             <motion.div key="del" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-2">
-              <Field label="Guest name" value={cart.customer} onChange={(customer) => updateCart({ customer })} placeholder="Required" />
+              <Field label="Customer" value={cart.customer} onChange={(customer) => updateCart({ customer })} placeholder="Required" />
               <Field label="Phone" value={cart.phone} onChange={(phone) => updateCart({ phone })} placeholder="Required" />
               <Field label="Address" value={cart.address} onChange={(address) => updateCart({ address })} placeholder="House, street, area" />
               <div className="grid grid-cols-2 gap-2">
@@ -142,7 +170,7 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
           {(orderChannel === 'foodpanda' || orderChannel === 'bite') && (
             <motion.div key="platform" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-2">
               <Field label="Platform order no." value={cart.externalRef} onChange={(externalRef) => updateCart({ externalRef })} placeholder={orderChannel === 'bite' ? 'BT-00000' : 'FP-00000'} />
-              <Field label="Guest name" value={cart.customer} onChange={(customer) => updateCart({ customer })} placeholder="From the ticket" />
+              <Field label="Customer" value={cart.customer} onChange={(customer) => updateCart({ customer })} placeholder="From the ticket" />
               <Field label="Address" value={cart.address} onChange={(address) => updateCart({ address })} placeholder="Drop-off address" />
               <div className="grid grid-cols-2 gap-2">
                 <Field label="Latitude" value={cart.addressLat ?? ''} onChange={(addressLat) => updateCart({ addressLat })} placeholder="31.47" />
@@ -172,9 +200,9 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
                 <DealLines source={line} className="mt-0.5 space-y-0.5 text-xs text-muted" />
                 {line.instructions && <p className="truncate text-xs italic text-orange-600">“{line.instructions}”</p>}
                 <div className="mt-2 flex items-center gap-1.5">
-                  <Stepper value={line.qty} onChange={(qty) => setQty(line.id, qty)} />
+                  <Stepper value={line.qty} onChange={(qty) => changeQty(line, qty)} />
                   <button type="button" aria-label="Edit item" onClick={() => onEdit(line)} className="grid h-9 w-9 place-items-center rounded-full bg-soft"><Pencil size={14} /></button>
-                  <button type="button" aria-label="Remove item" onClick={() => removeLine(line.id)} className="grid h-9 w-9 place-items-center rounded-full bg-soft text-red-500"><Trash2 size={14} /></button>
+                  <button type="button" aria-label="Remove item" onClick={() => dropLine(line)} className="grid h-9 w-9 place-items-center rounded-full bg-soft text-red-500"><Trash2 size={14} /></button>
                 </div>
               </div>
             </motion.article>
@@ -192,7 +220,7 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
             className="mt-1 h-11 w-full rounded-2xl border border-line bg-bg px-3 text-sm font-semibold text-ink"
           />
         </label>
-        <div className="grid grid-cols-2 gap-2">
+        <div className={`grid gap-2 ${deliveryLike ? 'grid-cols-2' : 'grid-cols-1'}`}>
           <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
             Service
             <input
@@ -204,27 +232,33 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
               className="mt-1 h-11 w-full rounded-2xl border border-line bg-bg px-3 text-sm font-semibold text-ink"
             />
           </label>
-          <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
-            Delivery
-            <input
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              value={cart.deliveryCharge == null || cart.deliveryCharge === '' ? (deliveryLike && !fees.hasTiers ? deliveryFee : '') : cart.deliveryCharge}
-              onChange={(event) => updateCart({ deliveryCharge: numericText(event.target.value) })}
-              className="mt-1 h-11 w-full rounded-2xl border border-line bg-bg px-3 text-sm font-semibold text-ink"
-            />
-          </label>
+          {deliveryLike && (
+            fees.hasTiers ? (
+              <DeliveryRadius />
+            ) : (
+              <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
+                Delivery
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={cart.deliveryCharge == null || cart.deliveryCharge === '' ? deliveryFee : cart.deliveryCharge}
+                  onChange={(event) => updateCart({ deliveryCharge: numericText(event.target.value) })}
+                  className="mt-1 h-11 w-full rounded-2xl border border-line bg-bg px-3 text-sm font-semibold text-ink"
+                />
+              </label>
+            )
+          )}
         </div>
-        <DeliveryRadius />
       </div>
 
+      {pinAsk && <ReducePinDialog removing={Boolean(pinAsk.remove)} close={() => setPinAsk(null)} onConfirm={applyPin} />}
       <div className="m-3 rounded-[28px] bg-nav p-4 text-white shadow-dock">
         <Row label="Subtotal" value={pkr(totals.subtotal)} />
         <Row label="Discount" value={pkr(totals.discount)} />
         <Row label="Tax 15%" value={pkr(totals.tax)} />
         <Row label="Service" value={pkr(totals.service || 0)} />
-        <Row label="Delivery" value={pkr(totals.delivery)} />
+        {deliveryLike && <Row label="Delivery" value={`RS ${Math.round(Number(totals.delivery) || 0).toLocaleString('en-PK')}`} />}
         <div className="mt-3 flex items-end justify-between">
           <span className="text-xs uppercase tracking-[0.16em] text-white/50">Grand total</span>
           <span className="font-display text-2xl leading-none text-orange-400">{pkr(totals.total)}</span>
@@ -248,11 +282,36 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
                   toast(missing, 'warn')
                   return
                 }
+                const lineSnapshot = cart.lines
+                const additions = kitchenAdditions(lineSnapshot)
+                let kitchenPreview = null
+                if (additions.length) {
+                  try {
+                    kitchenPreview = preparePrintWindow()
+                  } catch (error) {
+                    toast(error.message || 'Allow pop-ups to print the kitchen ticket', 'bad')
+                    return
+                  }
+                }
                 try {
-                  await saveEditedOrder({ method: 'later', paymentTypeId: cart.paymentTypeId })
+                  const order = await saveEditedOrder({ method: 'later', paymentTypeId: cart.paymentTypeId })
+                  if (kitchenPreview) {
+                    try {
+                      printKitchenAdditions(order, lineSnapshot, {
+                        user,
+                        branchLabel,
+                        restaurant: user?.restaurant || {},
+                        productById,
+                      }, kitchenPreview)
+                    } catch (error) {
+                      kitchenPreview.close()
+                      toast(error.message || 'Could not print the kitchen ticket', 'bad')
+                    }
+                  }
                   onClose?.()
                   navigate('/orders')
                 } catch (error) {
+                  kitchenPreview?.close()
                   toast(error.message || 'Could not save order', 'bad')
                 }
               }}

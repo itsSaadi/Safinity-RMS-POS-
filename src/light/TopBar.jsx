@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, Bell, ChefHat, ClipboardList, LayoutGrid, LogOut, Maximize2, Minimize2, MoreHorizontal, Plus, RefreshCw } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { ArrowLeft, Bell, ChefHat, ClipboardList, LayoutGrid, LogOut, Maximize2, Minimize2, Plus, RefreshCw } from 'lucide-react'
 import { employee, restaurant } from '../data/catalog'
 import OfflineToggle from '../components/OfflineToggle'
 import { usePos } from '../context/PosContext'
 
-export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onBell, onMenu }) {
+export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onBell }) {
   const { user, refreshDesk, refreshing, signOut, branchLabel } = usePos()
   const [full, setFull] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [menuPos, setMenuPos] = useState(null)
   const profileRef = useRef(null)
+  const menuRef = useRef(null)
   const person = user?.name || employee.name || 'Cashier'
   const role = user?.role_name || user?.role || employee.role || 'Staff'
   const initials = person
@@ -26,10 +28,32 @@ export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onB
     return () => document.removeEventListener('fullscreenchange', onFull)
   }, [])
 
+  useLayoutEffect(() => {
+    if (!profileOpen || !profileRef.current) {
+      setMenuPos(null)
+      return undefined
+    }
+    const place = () => {
+      const rect = profileRef.current.getBoundingClientRect()
+      setMenuPos({
+        top: rect.bottom + 8,
+        right: Math.max(8, window.innerWidth - rect.right),
+      })
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [profileOpen])
+
   useEffect(() => {
     if (!profileOpen) return undefined
     const onDoc = (event) => {
-      if (!profileRef.current?.contains(event.target)) setProfileOpen(false)
+      if (profileRef.current?.contains(event.target) || menuRef.current?.contains(event.target)) return
+      setProfileOpen(false)
     }
     const onKey = (event) => {
       if (event.key === 'Escape') setProfileOpen(false)
@@ -58,7 +82,8 @@ export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onB
           New Order
         </button>
       </div>
-      <div className="flex items-center gap-2 overflow-x-auto">
+      <div className="flex min-w-0 items-center justify-end gap-2">
+        <div className="flex items-center gap-2 overflow-x-auto">
         <OfflineToggle />
         <button
           type="button"
@@ -73,6 +98,7 @@ export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onB
         <Pill icon={ClipboardList} label="Today Orders" onClick={onOrders} />
         <Pill icon={ChefHat} label="Kitchen" onClick={onKitchen} />
         <Pill icon={LayoutGrid} label="More" onClick={onMore} />
+        </div>
         <div ref={profileRef} className="relative shrink-0">
           <button
             type="button"
@@ -84,60 +110,48 @@ export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onB
             <span className="grid h-10 w-10 place-items-center rounded-full bg-[var(--pos-accent,#1e293b)] text-sm font-bold text-white">
               {initials}
             </span>
-            <span className="hidden max-w-[8rem] truncate text-left text-sm font-semibold text-[var(--pos-text)] sm:block">
+            <span className="max-w-[8rem] truncate text-left text-sm font-semibold text-[var(--pos-text)]">
               {person}
             </span>
           </button>
-          <AnimatePresence>
-            {profileOpen && (
-              <motion.div
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 8 }}
-                className="absolute right-0 top-[calc(100%+8px)] z-50 w-[min(92vw,280px)] overflow-hidden rounded-[var(--pos-radius)] border border-[var(--pos-border)] bg-white shadow-[var(--pos-shadow)]"
-              >
-                <div className="p-4">
-                  <div className="flex items-center gap-3">
-                    <span className="grid h-12 w-12 place-items-center rounded-full bg-[var(--pos-accent,#1e293b)] text-base font-bold text-white">
-                      {initials}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate text-base font-semibold text-[var(--pos-text)]">{person}</p>
-                      <p className="truncate text-sm text-[var(--pos-muted)]">{role}</p>
-                    </div>
-                  </div>
-                  <div className="mt-4 rounded-[var(--pos-radius)] bg-[#eef3fb] px-3 py-3 text-sm">
-                    <p className="text-[var(--pos-muted)]">
-                      {branchLabel || restaurant.branch}
-                      {restaurant.city ? `, ${restaurant.city}` : ''}
-                    </p>
-                    {user?.email && <p className="mt-1 truncate text-[var(--pos-muted)]">{user.email}</p>}
-                    {user?.phone && <p className="mt-0.5 text-[var(--pos-muted)]">{user.phone}</p>}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      setProfileOpen(false)
-                      await signOut()
-                    }}
-                    className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-[var(--pos-radius)] bg-[var(--pos-dark)] text-sm font-semibold text-white active:bg-black"
-                  >
-                    <LogOut size={16} />
-                    Log out
-                  </button>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
         </div>
+        {profileOpen && menuPos && createPortal(
+          <div
+            ref={menuRef}
+            style={{ position: 'fixed', top: menuPos.top, right: menuPos.right, zIndex: 80 }}
+            className="w-[min(92vw,320px)] overflow-hidden rounded-2xl border border-[#d9e4f5] bg-white text-[#0f172a] shadow-[0_18px_40px_-16px_rgba(30,41,59,0.28)]"
+          >
+            <div className="p-4">
+              <p className="font-display text-2xl leading-none">{person}</p>
+              <p className="mt-1 text-sm text-[#64748b]">{role} · {restaurant.counter}</p>
+              <div className="mt-4 rounded-2xl bg-[#eef3fb] px-4 py-3 text-sm">
+                <p className="text-[#64748b]">{branchLabel || restaurant.branch}{restaurant.city ? `, ${restaurant.city}` : ''}</p>
+                {user?.email && <p className="mt-1 truncate text-[#64748b]">{user.email}</p>}
+                {user?.phone && <p className="mt-0.5 text-[#64748b]">{user.phone}</p>}
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  setProfileOpen(false)
+                  await signOut()
+                }}
+                className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#1e293b] text-sm font-extrabold text-white"
+              >
+                <LogOut size={16} />
+                Log out
+              </button>
+            </div>
+            <button type="button" onClick={() => setProfileOpen(false)} className="w-full border-t border-[#d9e4f5] py-3 text-sm font-semibold text-[#64748b]">
+              Close
+            </button>
+          </div>,
+          document.body,
+        )}
         <button type="button" aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={toggleFull} className="grid h-12 w-12 shrink-0 place-items-center rounded-full border border-[var(--pos-border)] bg-white/80 active:bg-white">
           {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
         </button>
         <button type="button" aria-label="Notifications" onClick={onBell} className="grid h-12 w-12 shrink-0 place-items-center rounded-full border border-[var(--pos-border)] bg-white/80 active:bg-white">
           <Bell size={16} />
-        </button>
-        <button type="button" aria-label="More" onClick={onMenu} className="grid h-12 w-12 shrink-0 place-items-center rounded-full border border-[var(--pos-border)] bg-white/80 active:bg-white">
-          <MoreHorizontal size={16} />
         </button>
       </div>
     </header>

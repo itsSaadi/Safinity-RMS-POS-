@@ -1,4 +1,4 @@
-import { flattenChoices } from './utils/choices'
+import { choiceSignature, flattenChoices } from './utils/choices'
 
 const API = (import.meta.env.VITE_API_URL || 'https://rms-api.unfoldpk.com/api/v1').replace(/\/$/, '')
 const REFRESH_KEY = 'orra.pos.refresh'
@@ -15,6 +15,27 @@ export function can(user, permission) {
   if (!user) return false
   if (user.role === 'SUPER_ADMIN') return true
   return Boolean(user.permissions?.includes(permission))
+}
+
+/** Counter staff. Restaurant admins and super admins keep full date filters. */
+export function isCashier(user) {
+  if (!user) return false
+  const role = String(user.role || user.role_name || '').toUpperCase()
+  if (role === 'SUPER_ADMIN' || role === 'RESTAURANT_ADMIN') return false
+  return true
+}
+
+/** Cashier must get an admin PIN before reducing or deleting an item on an existing order. */
+export function needsItemReduceApproval(user) {
+  if (!user) return false
+  if (user.requiresItemReduceApproval) return true
+  const key = String(user.baseRoleKey || '').toUpperCase()
+  if (key === 'CASHIER' || key === 'TAB_ORDER_TAKER') return true
+  const name = String(user.roleName || user.role_name || user.baseRoleName || '')
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .toLowerCase()
+  return name === 'cashier' || name === 'tab order taker'
 }
 
 export function getRefreshToken() {
@@ -339,6 +360,18 @@ export async function fetchOrders(params = {}) {
   return api(`/orders?${query}`)
 }
 
+/** Every order in a createdAt range. Pages until a short page, capped at 20 pages. */
+export async function fetchOrdersInRange({ branchId, restaurantId, from, to, limit = 100 } = {}) {
+  const rows = []
+  for (let page = 1; page <= 20; page += 1) {
+    const payload = await fetchOrders({ branchId, restaurantId, from, to, page, limit })
+    const list = asList(payload)
+    rows.push(...list)
+    if (list.length < limit) break
+  }
+  return rows
+}
+
 export async function fetchOrder(id) {
   return api(`/orders/${id}`)
 }
@@ -402,9 +435,17 @@ export async function cancelOrder(id, body = {}) {
   })
 }
 
+export async function authorizeItemReduce({ email, password }) {
+  return api('/orders/authorize-item-reduce', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  })
+}
+
 export function apiStatusToPrep(status = '') {
   const key = String(status || '').toUpperCase()
-  if (key === 'PREPARING' || key === 'READY') return 'preparing'
+  if (key === 'READY') return 'ready'
+  if (key === 'PREPARING') return 'preparing'
   if (key === 'DISPATCHED') return 'dispatched'
   if (key === 'CANCELLED') return 'cancelled'
   return 'received'
@@ -412,7 +453,8 @@ export function apiStatusToPrep(status = '') {
 
 export function prepToApiStatus(prep = '') {
   const key = String(prep || '').toLowerCase()
-  if (key === 'preparing' || key === 'ready') return 'PREPARING'
+  if (key === 'ready') return 'READY'
+  if (key === 'preparing') return 'PREPARING'
   if (key === 'dispatched') return 'DISPATCHED'
   if (key === 'cancelled') return 'CANCELLED'
   return 'RECEIVED'
@@ -473,12 +515,10 @@ export function mapOrder(row, extras = {}) {
     items: (row.items || []).map((item, index) => {
       const choiceMap = {}
       for (const choice of item.choices || []) {
-        if (choice.choiceGroupId && choice.choiceId) {
-          const key = String(choice.choiceGroupId)
-          const id = String(choice.choiceId)
-          const picked = Array.isArray(choiceMap[key]) ? choiceMap[key] : []
-          if (!picked.includes(id)) choiceMap[key] = [...picked, id]
-        }
+        if (!choice.choiceGroupId || !choice.choiceId) continue
+        const key = String(choice.choiceGroupId)
+        const picked = Array.isArray(choiceMap[key]) ? choiceMap[key] : []
+        choiceMap[key] = [...picked, String(choice.choiceId)]
       }
       return {
         id: String(item.id || item._id || `${id}-item-${index}`),
@@ -504,12 +544,25 @@ export function mapOrder(row, extras = {}) {
 }
 
 export function buildOrderItemsPayload(lines = []) {
-  return lines.map((line) => ({
+  const rows = []
+  for (const line of lines) {
+    const qty = Math.max(1, Number(line.qty) || 1)
+    const signature = [
+      line.productId,
+      line.variationId || '',
+      line.instructions || '',
+      choiceSignature(line.choiceMap, line.choiceGroups),
+    ].join('~')
+    const same = rows.find((row) => row.signature === signature)
+    if (same) same.qty += qty
+    else rows.push({ signature, line, qty })
+  }
+  return rows.map(({ line, qty }) => ({
     menuItemId: String(line.productId),
     variationId: line.variationId ? String(line.variationId) : null,
-    quantity: Math.max(1, Number(line.qty) || 1),
+    quantity: qty,
     notes: line.instructions || '',
-    choices: flattenChoices(line.choiceMap),
+    choices: flattenChoices(line.choiceMap, line.choiceGroups),
   }))
 }
 
@@ -705,10 +758,15 @@ export function mapCatalog(categories = [], orderType = 'DINE_IN') {
         id: String(row.id),
         name: row.name,
         price: channelPrice(row.prices, orderType) - base,
-        choiceGroups: mapGroups(row.choiceGroups, orderType),
+        choiceGroups: mapGroups(row.choiceGroups, orderType, `var:${row.id}`),
       }))
-      const choiceGroups = mapGroups(item.choiceGroups, orderType)
-      const dealChoices = (item.dealItems || []).flatMap((deal) => mapGroups(deal.choiceGroups, orderType))
+      const choiceGroups = mapGroups(item.choiceGroups, orderType, 'item')
+      const dealChoices = (item.dealItems || []).flatMap((deal, dealIndex) => mapGroups(
+        deal.choiceGroups,
+        orderType,
+        `deal:${dealIndex}:${deal.id || deal.menuItemId || dealIndex}`,
+        deal.name || '',
+      ))
       products.push({
         id: String(item.id),
         code: item.sku || item.code || `MI-${item.id}`,
@@ -746,9 +804,11 @@ function catalogImage(row) {
   return raw.startsWith('/') ? `${origin}${raw}` : `${origin}/uploads/${raw.replace(/^\/+/, '')}`
 }
 
-function mapGroups(groups = [], orderType) {
-  return (groups || []).map((group) => ({
+function mapGroups(groups = [], orderType, scope = 'item', owner = '') {
+  return (groups || []).map((group, index) => ({
     id: String(group.id),
+    instanceKey: `${scope}:${index}@@${group.id}`,
+    owner,
     name: group.name,
     required: Number(group.minChoices) > 0,
     minChoices: Number(group.minChoices) || 0,

@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Armchair, Bike, Check, Users } from 'lucide-react'
-import { groupTablesByFloor, isClosedOnToday, isTableLocked } from '../api'
+import { authorizeItemReduce, groupTablesByFloor, isClosedOnToday, isTableLocked } from '../api'
 import { channelFromOrderCode } from '../api'
 import { notifications } from '../data/seed'
 import { resolveTaxPercent, summarize, usePos } from '../context/PosContext'
-import { choiceGroupError, choiceHint, choiceIds, groupLimits, toggleGroupChoice } from '../utils/choices'
+import { choiceGroupError, choiceHint, choiceIds, groupLimits, hydrateChoiceMap, lineGroups, stateKey, toggleGroupChoice } from '../utils/choices'
 import { formatTime, itemsLabel, lineMeta, numericText, orderLabel, prepLabel } from '../utils/format'
-import { INVOICE_TYPES, preparePrintWindow, printInvoice } from '../utils/printInvoice'
+import { INVOICE_TYPES, kitchenAdditions, preparePrintWindow, printInvoice, printKitchenAdditions } from '../utils/printInvoice'
 import Button from './Button'
 import Chip from './Chip'
 import ChoicePicker from '../components/ui/ChoicePicker'
@@ -32,7 +32,6 @@ export default function LightDialogs({ dialog, close, editor, payMethod, setPayM
   if (dialog === 'customer') return <CustomerDialog close={close} />
   if (dialog === 'table') return <TableDialog close={close} />
   if (dialog === 'waiter') return <WaiterDialog close={close} />
-  if (dialog === 'guest') return <GuestDialog close={close} />
   if (dialog === 'rider') return <RiderDialog close={close} />
   if (dialog === 'type' || dialog === 'menu') return <TypeDialog close={close} />
   if (dialog === 'item' && editor) return <ItemDialog editor={editor} close={close} onAdd={onAdd} onUpdate={onUpdate} />
@@ -44,6 +43,78 @@ export default function LightDialogs({ dialog, close, editor, payMethod, setPayM
   if (dialog === 'bell') return <BellDialog close={close} />
   if (dialog === 'nav') return <NavDialog close={close} />
   return null
+}
+
+export function ReducePinDialog({ close, onConfirm, removing = false }) {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (event) => {
+    event.preventDefault()
+    if (busy) return
+    if (!email.trim() || !password) {
+      setError('Enter the admin email and PIN')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      await authorizeItemReduce({ email: email.trim(), password })
+      onConfirm()
+      close()
+    } catch (err) {
+      setError(err.message || 'Admin approval failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      title="Admin PIN"
+      onClose={busy ? () => {} : close}
+      footer={(
+        <>
+          <Button onClick={close} disabled={busy}>Cancel</Button>
+          <Button variant="primary" type="submit" form="reduce-pin" disabled={busy}>{busy ? 'Checking…' : 'Approve'}</Button>
+        </>
+      )}
+    >
+      <form id="reduce-pin" onSubmit={submit} className="space-y-3">
+        <p className="text-sm text-[var(--pos-muted)]">
+          {removing
+            ? 'An admin must enter their email and PIN to delete this item.'
+            : 'An admin must enter their email and PIN to reduce this item.'}
+        </p>
+        <label className="block text-xs font-medium text-[var(--pos-muted)]">
+          Admin email
+          <input
+            value={email}
+            onChange={(event) => { setEmail(event.target.value); setError('') }}
+            type="email"
+            autoComplete="off"
+            autoFocus
+            required
+            className="mt-1 h-12 w-full rounded-[var(--pos-radius)] border border-[var(--pos-border)] px-3 text-sm font-semibold normal-case tracking-normal text-[var(--pos-text)] outline-none focus:border-[var(--pos-accent)]"
+          />
+        </label>
+        <label className="block text-xs font-medium text-[var(--pos-muted)]">
+          PIN
+          <input
+            value={password}
+            onChange={(event) => { setPassword(event.target.value); setError('') }}
+            type="password"
+            autoComplete="off"
+            required
+            className="mt-1 h-12 w-full rounded-[var(--pos-radius)] border border-[var(--pos-border)] px-3 text-sm font-semibold text-[var(--pos-text)] outline-none focus:border-[var(--pos-accent)]"
+          />
+        </label>
+        {error && <p className="text-sm font-semibold text-[var(--pos-danger)]">{error}</p>}
+      </form>
+    </Modal>
+  )
 }
 
 function ClearDialog({ close }) {
@@ -306,42 +377,6 @@ function RiderDialog({ close }) {
   )
 }
 
-function GuestDialog({ close }) {
-  const { cart, updateCart } = usePos()
-  const [name, setName] = useState(cart.customerId ? '' : (cart.customer || ''))
-
-  const save = () => {
-    const guest = name.trim()
-    updateCart(guest
-      ? { customer: guest, customerId: '' }
-      : { customer: cart.customerId ? cart.customer : '', customerId: cart.customerId })
-    close()
-  }
-
-  return (
-    <Modal
-      title="Guest name"
-      onClose={close}
-      footer={(
-        <>
-          <Button onClick={close}>Cancel</Button>
-          <Button variant="primary" onClick={save}>Save</Button>
-        </>
-      )}
-    >
-      <label className="block text-xs font-medium text-[var(--pos-muted)]">
-        Optional. Leave blank for a walk-in.
-        <input
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="Guest name"
-          className="mt-2 h-12 w-full rounded-[var(--pos-radius)] border border-[var(--pos-border)] px-3 text-sm font-medium text-[var(--pos-text)] outline-none focus:border-[var(--pos-accent)]"
-        />
-      </label>
-    </Modal>
-  )
-}
-
 function WaiterDialog({ close }) {
   const { cart, updateCart, waiters } = usePos()
 
@@ -536,14 +571,18 @@ function TypeDialog({ close }) {
 
 function ItemDialog({ editor, close, onAdd, onUpdate }) {
   const { product, line } = editor
-  const [variationId, setVariationId] = useState(line?.variationId || product.variations[0]?.id || null)
-  const [choiceMap, setChoiceMap] = useState(line?.choiceMap || {})
+  const initialVariationId = line?.variationId || product.variations[0]?.id || null
+  const [variationId, setVariationId] = useState(initialVariationId)
+  const [choiceMap, setChoiceMap] = useState(() => hydrateChoiceMap(
+    lineGroups(product, product.variations.find((item) => item.id === initialVariationId) || null),
+    line?.choiceMap || {},
+  ))
   const [addonIds, setAddonIds] = useState(line?.addonIds || [])
   const [qty, setQty] = useState(line?.qty || 1)
   const [instructions, setInstructions] = useState(line?.instructions || '')
   const [error, setError] = useState('')
   const variation = product.variations.find((item) => item.id === variationId) || null
-  const groups = [...(product.choiceGroups || []), ...((variation?.choiceGroups) || [])]
+  const groups = lineGroups(product, variation)
   const draft = { variationId, choiceMap, addonIds, qty, instructions }
   const preview = buildLine(product, draft)
 
@@ -586,12 +625,12 @@ function ItemDialog({ editor, close, onAdd, onUpdate }) {
         )}
         {groups.map((group) => (
           <ChoicePicker
-            key={group.id}
+            key={stateKey(group)}
             title={group.name}
-            hint={choiceHint(group)}
+            hint={group.owner ? `${group.owner}. ${choiceHint(group)}` : choiceHint(group)}
             required={groupLimits(group).min > 0}
             options={group.options}
-            selected={choiceIds(choiceMap[group.id])}
+            selected={choiceIds(choiceMap[stateKey(group)])}
             onToggle={(optionId) => setChoiceMap((current) => toggleGroupChoice(current, group, optionId))}
           />
         ))}
@@ -622,6 +661,8 @@ function ItemDialog({ editor, close, onAdd, onUpdate }) {
 }
 
 function OrderCalc({ totals, lines = [] }) {
+  const { cart } = usePos()
+  const deliveryLike = ['delivery', 'foodpanda', 'bite'].includes(channelFromOrderCode(cart.orderType))
   return (
     <div className="space-y-2 text-sm">
       {lines.length > 0 && (
@@ -646,7 +687,7 @@ function OrderCalc({ totals, lines = [] }) {
           value={money(totals.tax)}
         />
         <CalcRow label="Service" value={money(totals.service || 0)} />
-        <CalcRow label="Delivery" value={money(totals.delivery)} />
+        {deliveryLike && <CalcRow label="Delivery" value={`RS ${money(totals.delivery)}`} />}
         <div className="flex justify-between border-t border-[var(--pos-border)] pt-2 text-base font-bold text-[var(--pos-text)]">
           <span>Total</span>
           <span className="tabular-nums">{money(totals.total)}</span>
@@ -760,8 +801,10 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
       cardAmount: method === 'card' ? totals.total : method === 'mixed' ? cardNum : 0,
       balance: method === 'later' ? totals.total : method === 'credit' ? Math.max(0, totals.total - receivedNum) : 0,
     }
+    const lineSnapshot = cart.lines
+    const additions = editing ? kitchenAdditions(lineSnapshot) : null
     let kitchenWindow = null
-    if (!editing) {
+    if (!editing || additions.length) {
       try {
         kitchenWindow = preparePrintWindow()
       } catch (error) {
@@ -775,12 +818,14 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
       const order = await placeOrder({ ...payment, wallet, txn })
       if (kitchenWindow) {
         try {
-          printInvoice('kitchen', order, {
+          const printCtx = {
             user,
             branchLabel,
             restaurant: user?.restaurant || {},
             productById,
-          }, kitchenWindow)
+          }
+          if (wasEditing) printKitchenAdditions(order, lineSnapshot, printCtx, kitchenWindow)
+          else printInvoice('kitchen', order, printCtx, kitchenWindow)
         } catch (error) {
           kitchenWindow.close()
           toast(error.message || 'Could not print the kitchen ticket', 'bad')

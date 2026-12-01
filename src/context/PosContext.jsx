@@ -51,7 +51,9 @@ import {
 } from '../api'
 import { PAYMENT_METHODS as FALLBACK_PAYMENT_METHODS } from '../data/catalog'
 import { isLocalOrderId, isNetworkError, pendingForBranch, readManualOffline, readOfflineQueue, writeManualOffline, writeOfflineQueue } from '../offlineQueue'
+import { hydrateChoiceMap, lineGroups } from '../utils/choices'
 import { orderLabel, uid } from '../utils/format'
+import { itemSignature } from '../utils/printInvoice'
 
 const PosContext = createContext(null)
 
@@ -184,7 +186,7 @@ function mergeOrderReadyFlags(incoming, previous = []) {
 }
 
 export function PosProvider({ children }) {
-  const [theme, setTheme] = useState(() => sessionStorage.getItem('orra-theme') || 'light')
+  const [theme, setTheme] = useState('light')
   const [user, setUser] = useState(null)
   const [booting, setBooting] = useState(true)
   const [deskError, setDeskError] = useState('')
@@ -240,8 +242,8 @@ export function PosProvider({ children }) {
   const [rawCatalog, setRawCatalog] = useState([])
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark')
-    sessionStorage.setItem('orra-theme', theme)
+    document.documentElement.classList.remove('dark')
+    sessionStorage.setItem('orra-theme', 'light')
   }, [theme])
 
   useEffect(() => {
@@ -261,7 +263,8 @@ export function PosProvider({ children }) {
   const applyUser = (person) => {
     const next = {
       ...person,
-      role_name: person.role || person.role_name || 'Staff',
+      role_name: person.roleName || person.role_name || person.role || 'Staff',
+      requiresItemReduceApproval: Boolean(person.requiresItemReduceApproval),
       permissions: person.permissions || [],
       restaurantId: person.restaurantId || person.restaurant?.id || null,
       restaurant: person.restaurant || null,
@@ -713,7 +716,11 @@ export function PosProvider({ children }) {
     setCart((current) => ({
       ...current,
       quote: null,
-      lines: current.lines.map((item) => (item.id === lineId ? { ...line, id: lineId } : item)),
+      lines: current.lines.map((item) => (
+        item.id === lineId
+          ? { ...line, id: lineId, fromOrder: item.fromOrder, originalQty: item.originalQty, originalKey: item.originalKey }
+          : item
+      )),
     }))
     toast(`${line.name} updated`)
   }
@@ -765,23 +772,44 @@ export function PosProvider({ children }) {
       toast('No permission to edit orders', 'bad')
       return false
     }
-    const lines = (order.items || []).map((item) => ({
-      id: uid('line'),
-      productId: item.productId,
-      name: item.name,
-      code: '',
-      image: '',
-      station: item.station || '',
-      variationId: item.variationId || null,
-      variation: item.variation || null,
-      choiceMap: item.choiceMap || {},
-      choices: item.choices || [],
-      addonIds: [],
-      addons: [],
-      instructions: item.instructions || '',
-      qty: item.qty || 1,
-      unitPrice: item.unitPrice || 0,
-    }))
+    const lines = (order.items || []).map((item) => {
+      const qty = item.qty || 1
+      const product = productById(item.productId)
+      const variation = product?.variations?.find((row) => row.id === item.variationId) || null
+      const groups = product ? lineGroups(product, variation) : []
+      const choiceMap = groups.length ? hydrateChoiceMap(groups, item.choiceMap || {}) : (item.choiceMap || {})
+      const line = {
+        id: uid('line'),
+        productId: item.productId,
+        name: item.name,
+        code: product?.code || '',
+        image: product?.image || '',
+        station: item.station || '',
+        variationId: item.variationId || null,
+        variation: item.variation || null,
+        choiceMap,
+        choiceGroups: groups.map((group) => ({
+          id: group.id,
+          instanceKey: group.instanceKey || group.id,
+          name: group.name,
+          owner: group.owner || '',
+          minChoices: group.minChoices,
+          maxChoices: group.maxChoices,
+        })),
+        choices: item.choices || [],
+        addonIds: [],
+        addons: item.addons || [],
+        instructions: item.instructions || '',
+        qty,
+        unitPrice: item.unitPrice || 0,
+      }
+      return {
+        ...line,
+        fromOrder: true,
+        originalQty: qty,
+        originalKey: itemSignature(line),
+      }
+    })
     setEditingOrder({
       id: order.id,
       orderNumber: order.orderNumber || orderLabel(order),
@@ -827,8 +855,8 @@ export function PosProvider({ children }) {
     if (deliveryLike && !String(cart.address || '').trim()) throw new Error('Add a delivery address')
     if (!cart.lines.length) throw new Error('Add at least one item')
     const fees = { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 }
-    if (deliveryLike && fees.hasTiers && (cart.deliveryCharge == null || cart.deliveryCharge === '') && !cart.deliveryRadiusChargeId) {
-      throw new Error('Choose a delivery radius or enter a distance')
+    if (deliveryLike && fees.hasTiers && !objectIdOrNull(cart.deliveryRadiusChargeId)) {
+      throw new Error('Choose a delivery charge')
     }
 
     const requestedId = payment.method === 'later'

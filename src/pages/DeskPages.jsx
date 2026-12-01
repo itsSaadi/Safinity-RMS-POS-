@@ -1,27 +1,31 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
-import { asList, createExpense, deleteExpense, fetchExpenses, fetchMenuConsumed, fetchSalesReport, updateExpense } from '../api'
+import { asList, createExpense, deleteExpense, fetchExpenses, fetchMenuConsumed, fetchSalesReport, isCashier, updateExpense } from '../api'
 import { usePos } from '../context/PosContext'
-import { numericText, pkr, typeLabel } from '../utils/format'
+import { APP_TIME_ZONE, localDateOnly, localYmd, numericText, pkr, typeLabel } from '../utils/format'
+import { preparePrintWindow, printSalesReport } from '../utils/printInvoice'
 import DeskHeader from '../components/layout/DeskHeader'
 
 function ymd(date) {
-  const y = date.getFullYear()
-  const m = String(date.getMonth() + 1).padStart(2, '0')
-  const d = String(date.getDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
+  return localYmd(date)
+}
+
+function addDays(ymdValue, days) {
+  const [year, month, day] = String(ymdValue).split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day + days))
+  const mm = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const dd = String(date.getUTCDate()).padStart(2, '0')
+  return `${date.getUTCFullYear()}-${mm}-${dd}`
 }
 
 function rangeFor(preset) {
-  const now = new Date()
-  const end = ymd(now)
+  const end = ymd(new Date())
   if (preset === 'week') {
-    const start = new Date(now)
-    const day = start.getDay()
-    start.setDate(start.getDate() - (day === 0 ? 6 : day - 1))
-    return { from: ymd(start), to: end }
+    const weekday = new Intl.DateTimeFormat('en-US', { timeZone: APP_TIME_ZONE, weekday: 'short' }).format(new Date())
+    const index = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 }[weekday] ?? 0
+    return { from: addDays(end, -index), to: end }
   }
-  if (preset === 'month') return { from: ymd(new Date(now.getFullYear(), now.getMonth(), 1)), to: end }
+  if (preset === 'month') return { from: `${end.slice(0, 8)}01`, to: end }
   return { from: end, to: end }
 }
 
@@ -45,7 +49,7 @@ function DateRange({ preset, from, to, onPreset, onFrom, onTo }) {
   )
 }
 
-function useDateRange() {
+function useDateRange(lockedToday = false) {
   const initial = rangeFor('today')
   const [preset, setPreset] = useState('today')
   const [from, setFrom] = useState(initial.from)
@@ -56,10 +60,23 @@ function useDateRange() {
     setFrom(next.from)
     setTo(next.to)
   }
+  if (lockedToday) {
+    const today = rangeFor('today')
+    return {
+      preset: 'today',
+      from: today.from,
+      to: today.to,
+      locked: true,
+      setFrom: () => {},
+      setTo: () => {},
+      choose: () => {},
+    }
+  }
   return {
     preset,
     from,
     to,
+    locked: false,
     setFrom: (value) => { setPreset('custom'); setFrom(value) },
     setTo: (value) => { setPreset('custom'); setTo(value) },
     choose,
@@ -69,13 +86,14 @@ function useDateRange() {
 const fieldClass = 'h-9 w-full rounded-xl border border-line bg-white px-2.5 text-sm font-medium text-ink outline-none focus:border-[#1e293b]'
 
 export function StatsPage() {
-  const { branchId, toast, can } = usePos()
-  const range = useDateRange()
+  const { branchId, branchLabel, toast, can, user } = usePos()
+  const cashier = isCashier(user)
+  const range = useDateRange(cashier)
   const [tab, setTab] = useState('days')
   const [sales, setSales] = useState(null)
   const [menu, setMenu] = useState(null)
   const [loading, setLoading] = useState(false)
-  const allowed = can('report:read')
+  const allowed = can('report:read') || cashier
 
   useEffect(() => {
     if (!branchId || !allowed || !range.from || !range.to || range.from > range.to) return undefined
@@ -103,10 +121,59 @@ export function StatsPage() {
   const maxDay = Math.max(1, ...(sales?.byDay || []).map((row) => Number(row.sales) || 0))
   const menuRows = tab === 'variations' ? (menu?.variations || []) : (menu?.items || [])
 
+  const printReport = async () => {
+    if (!sales) {
+      toast(loading ? 'The report is still loading' : 'Nothing to print yet', 'warn')
+      return
+    }
+    let win
+    try {
+      win = preparePrintWindow('width=800,height=900')
+    } catch (error) {
+      toast(error.message || 'Allow pop-ups to print the report', 'bad')
+      return
+    }
+    let expenses = []
+    try {
+      const payload = await fetchExpenses({ branchId, from: range.from, to: range.to, limit: 200 })
+      expenses = asList(payload).map(mapExpense)
+    } catch {
+      expenses = []
+    }
+    try {
+      printSalesReport({
+        cashier: user?.name || 'Cashier',
+        branch: branchLabel,
+        from: range.from,
+        to: range.to,
+        summary,
+        expenses,
+        items: menu?.items || [],
+        payments: sales?.byPaymentType || [],
+      }, win)
+    } catch (error) {
+      if (win && !win.closed) win.close()
+      toast(error.message || 'Could not print the report', 'bad')
+    }
+  }
+
   return (
     <div className="h-full overflow-y-auto px-4 py-4 pb-24 md:px-6">
-      <DeskHeader compact kicker="More" title="Stats" />
-      <DateRange preset={range.preset} from={range.from} to={range.to} onPreset={range.choose} onFrom={range.setFrom} onTo={range.setTo} />
+      <DeskHeader
+        compact
+        kicker="More"
+        title="Stats"
+        action={allowed && branchId ? (
+          <button type="button" onClick={printReport} className="h-8 rounded-full bg-[#1e293b] px-3 text-xs font-semibold text-white">
+            Print report
+          </button>
+        ) : null}
+      />
+      {cashier ? (
+        <p className="mt-2 text-xs font-semibold text-muted">Today</p>
+      ) : (
+        <DateRange preset={range.preset} from={range.from} to={range.to} onPreset={range.choose} onFrom={range.setFrom} onTo={range.setTo} />
+      )}
       {!branchId && <p className="mt-4 text-sm text-muted">Select a branch first.</p>}
       {branchId && !allowed && <p className="mt-4 text-sm text-muted">This account cannot view reports.</p>}
       {allowed && branchId && (
@@ -218,8 +285,9 @@ function Empty() {
 const categories = ['Utilities', 'Kitchen', 'Staff', 'Supplies', 'Repair', 'Other']
 
 export function ExpensesPage() {
-  const { branchId, toast, can } = usePos()
-  const range = useDateRange()
+  const { branchId, toast, can, user } = usePos()
+  const cashier = isCashier(user)
+  const range = useDateRange(cashier)
   const [rows, setRows] = useState([])
   const [loading, setLoading] = useState(false)
   const [title, setTitle] = useState('')
@@ -272,7 +340,7 @@ export function ExpensesPage() {
         category: category.trim() || 'Other',
         amount: value,
         notes: notes.trim() || undefined,
-        expenseDate: expenseDate || range.to,
+        expenseDate: cashier ? range.to : (expenseDate || range.to),
       }
       if (editing) await updateExpense(editing, body)
       else await createExpense({ ...body, branchId })
@@ -311,7 +379,11 @@ export function ExpensesPage() {
   return (
     <div className="h-full overflow-y-auto px-4 py-4 pb-24 md:px-6">
       <DeskHeader compact kicker="More" title="Expenses" action={<span className="text-sm font-semibold">{pkr(total)}</span>} />
-      <DateRange preset={range.preset} from={range.from} to={range.to} onPreset={range.choose} onFrom={range.setFrom} onTo={range.setTo} />
+      {cashier ? (
+        <p className="mt-2 text-xs font-semibold text-muted">Today</p>
+      ) : (
+        <DateRange preset={range.preset} from={range.from} to={range.to} onPreset={range.choose} onFrom={range.setFrom} onTo={range.setTo} />
+      )}
       {!branchId && <p className="mt-4 text-sm text-muted">Select a branch first.</p>}
       {branchId && !canRead && <p className="mt-4 text-sm text-muted">This account cannot view expenses.</p>}
       {branchId && canCreate && (
@@ -322,7 +394,9 @@ export function ExpensesPage() {
             {categories.map((item) => <option key={item} value={item} />)}
           </datalist>
           <input value={amount} onChange={(event) => setAmount(numericText(event.target.value))} inputMode="decimal" autoComplete="off" placeholder="Amount" className={fieldClass} required />
-          <input type="date" value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} className={fieldClass} required />
+          {cashier ? null : (
+            <input type="date" value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} className={fieldClass} required />
+          )}
           <div className="col-span-2 flex gap-1.5 sm:col-span-1">
             <button type="submit" disabled={saving} className="h-9 flex-1 rounded-xl bg-[#1e293b] text-xs font-semibold text-white disabled:opacity-60">
               {saving ? 'Saving…' : editing ? 'Update' : 'Add'}
@@ -370,7 +444,7 @@ function mapExpense(row) {
     category: row.category || '',
     amount: Number(row.amount) || 0,
     notes: row.notes || '',
-    expenseDate: String(row.expenseDate || row.createdAt || '').slice(0, 10),
+    expenseDate: localDateOnly(row.expenseDate || row.createdAt),
   }
 }
 

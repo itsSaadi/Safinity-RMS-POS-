@@ -35,22 +35,24 @@ export default function OrderSummary({ totals, methodLabel, onMethod }) {
           {methodLabel}
         </button>
       </div>
-      <div className="mt-2 grid grid-cols-2 gap-2">
+      <div className={`mt-2 grid gap-2 ${deliveryLike ? 'grid-cols-2' : 'grid-cols-1'}`}>
         <ChargeField
           label="Service"
           value={serviceValue}
           onChange={(serviceCharge) => updateCart({ serviceCharge })}
         />
-        <ChargeField
-          label="Delivery"
-          value={deliveryValue}
-          onChange={(deliveryCharge) => updateCart({ deliveryCharge })}
-        />
+        {deliveryLike && (
+          fees.hasTiers ? (
+            <DeliveryRadius />
+          ) : (
+            <ChargeField
+              label="Delivery"
+              value={deliveryValue}
+              onChange={(deliveryCharge) => updateCart({ deliveryCharge })}
+            />
+          )
+        )}
       </div>
-      <DeliveryRadius className="mt-2" />
-      {deliveryLike && !fees.hasTiers && (
-        <p className="mt-1 text-[11px] text-[var(--pos-muted)]">No radius tiers. The branch flat delivery fee is used.</p>
-      )}
       {open && (
         <div className="mt-2 space-y-1 text-xs text-[var(--pos-muted)]">
           <Row label="Subtotal" value={money(totals.subtotal)} />
@@ -58,7 +60,7 @@ export default function OrderSummary({ totals, methodLabel, onMethod }) {
           <Row label="Taxable" value={money(totals.taxable ?? Math.max(0, totals.subtotal - totals.discount))} />
           <Row label={taxLabel} value={money(totals.tax)} />
           <Row label="Service" value={money(service)} />
-          <Row label="Delivery" value={money(delivery)} />
+          {deliveryLike && <Row label="Delivery" value={`RS ${money(delivery)}`} />}
           <Row label="Total" value={money(totals.total)} />
         </div>
       )}

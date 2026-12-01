@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ChevronDown, CreditCard, LayoutGrid, Pencil, Rows3, Search } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { channelFromOrderCode, isClosedOnToday } from '../api'
+import { channelFromOrderCode, fetchOrdersInRange, isClosedOnToday, mapOrder } from '../api'
 import { usePos } from '../context/PosContext'
-import { formatTime, itemsLabel, orderLabel, pkr, prepLabel, sameDay, typeLabel } from '../utils/format'
+import { formatTime, itemsLabel, localDayEnd, localDayStart, orderLabel, pkr, prepLabel, sameDay, typeLabel } from '../utils/format'
 import Badge from '../components/ui/Badge'
 import DealLines from '../components/ui/DealLines'
 import OrderDrawer from '../components/orders/OrderDrawer'
@@ -64,46 +64,101 @@ function toneFor(status) {
   return statusTone[flowStatus(status)] || statusTone.dispatched
 }
 
-function parseDateInput(value) {
-  const [year, month, day] = String(value).split('-').map(Number)
-  if (!year || !month || !day) return new Date(NaN)
-  return new Date(year, month - 1, day)
+function startOfLocalDayIso(value) {
+  return localDayStart(value).toISOString()
+}
+
+function endOfLocalDayIso(value) {
+  return localDayEnd(value).toISOString()
 }
 
 export default function OrdersPage({ source = 'today' }) {
-  const { orders, history, orderTypes, loadOrders, ordersLoading, branchId, setPrepStatus, startCollect, startEditOrder, canEditOrder } = usePos()
+  const { orders, history, orderTypes, loadOrders, ordersLoading, branchId, user, setPrepStatus, startCollect, startEditOrder, canEditOrder } = usePos()
   const navigate = useNavigate()
   const readOnly = source === 'history'
-  const pool = readOnly
-    ? history
-    : orders.filter((order) => !isClosedOnToday(order))
   const preps = readOnly ? historyPreps : todayPreps
   const [mode, setMode] = useState('cards')
   const [query, setQuery] = useState('')
   const [type, setType] = useState('all')
   const [payment, setPayment] = useState('all')
   const [prep, setPrep] = useState('all')
-  const [date, setDate] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [ranged, setRanged] = useState(null)
+  const [rangeLoading, setRangeLoading] = useState(false)
+  const [rangeError, setRangeError] = useState('')
   const [active, setActive] = useState(null)
+  const pool = readOnly
+    ? (ranged ?? history)
+    : orders.filter((order) => !isClosedOnToday(order))
 
   useEffect(() => {
     if (branchId) loadOrders().catch(() => {})
   }, [branchId, source])
 
+  useEffect(() => {
+    if (!readOnly) return undefined
+    if (!from && !to) {
+      setRanged(null)
+      setRangeError('')
+      setRangeLoading(false)
+      return undefined
+    }
+    const start = from || to
+    const end = to || from
+    if (start > end) {
+      setRanged([])
+      setRangeError('Start date is after the end date')
+      setRangeLoading(false)
+      return undefined
+    }
+    if (!branchId) return undefined
+    let cancelled = false
+    setRangeLoading(true)
+    setRangeError('')
+    const timer = window.setTimeout(async () => {
+      try {
+        const rows = await fetchOrdersInRange({
+          branchId,
+          restaurantId: user?.restaurantId || user?.restaurant?.id,
+          from: startOfLocalDayIso(start),
+          to: endOfLocalDayIso(end),
+        })
+        if (cancelled) return
+        setRanged(rows.map((row) => mapOrder(row)).filter(Boolean))
+      } catch (error) {
+        if (cancelled) return
+        setRanged([])
+        setRangeError(error.message || 'Could not load that date range')
+      } finally {
+        if (!cancelled) setRangeLoading(false)
+      }
+    }, 250)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [readOnly, branchId, from, to, user])
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return pool.filter((order) => {
       const itemText = (order.items || []).map((item) => item.name).join(' ')
-      const text = `${orderLabel(order)} ${order.customer} ${order.table} ${order.phone} ${itemText}`.toLowerCase()
+      const text = `${orderLabel(order)} ${order.customer} ${order.waiter} ${order.table} ${order.phone} ${itemText}`.toLowerCase()
       if (q && !text.includes(q)) return false
       if (type !== 'all' && order.type !== type && channelFromOrderCode(order.type) !== channelFromOrderCode(type)) return false
       if (payment !== 'all' && order.paymentStatus !== payment) return false
       if (prep !== 'all' && flowStatus(order.prepStatus) !== prep) return false
       if (!readOnly && !sameDay(order.createdAt, new Date())) return false
-      if (readOnly && date && !sameDay(order.createdAt, parseDateInput(date))) return false
+      if (readOnly && (from || to)) {
+        const start = localDayStart(from || to)
+        const end = localDayEnd(to || from)
+        const created = new Date(order.createdAt)
+        if (created < start || created > end) return false
+      }
       return true
     })
-  }, [pool, query, type, payment, prep, date, readOnly])
+  }, [pool, query, type, payment, prep, from, to, readOnly])
 
   const setStatus = (order, next) => {
     if (readOnly || !next || flowStatus(next) === flowStatus(order.prepStatus)) return
@@ -128,7 +183,7 @@ export default function OrdersPage({ source = 'today' }) {
         <div>
           {/* <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-orange-500">{readOnly ? 'Browse only' : 'Live service'}</p> */}
           {/* <h1 className="font-display text-2xl leading-none">{readOnly ? 'Order history' : 'Today’s orders'}</h1> */}
-          {ordersLoading && <p className="mt-1 text-xs font-bold text-muted">Syncing…</p>}
+          {(ordersLoading || rangeLoading) && <p className="mt-1 text-xs font-bold text-muted">Syncing…</p>}
         </div>
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => loadOrders().catch(() => {})} className="h-10 rounded-full bg-surface px-4 text-sm font-bold shadow-card">
@@ -144,10 +199,24 @@ export default function OrdersPage({ source = 'today' }) {
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <div className="relative min-w-[220px] flex-1">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Ticket, guest, table, or item" className="h-11 w-full rounded-full border border-line bg-surface pl-10 pr-3 text-sm font-semibold outline-none" />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Ticket, guest, waiter, table, or item" className="h-11 w-full rounded-full border border-line bg-surface pl-10 pr-3 text-sm font-semibold outline-none" />
         </div>
         {readOnly && (
-          <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="h-11 rounded-full border border-line bg-surface px-3 text-sm font-semibold" />
+          <div className="flex items-center gap-1.5">
+            <label className="flex items-center gap-1.5 text-xs font-semibold text-muted">
+              From
+              <input type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} className="h-11 rounded-full border border-line bg-surface px-3 text-sm font-semibold text-ink" />
+            </label>
+            <label className="flex items-center gap-1.5 text-xs font-semibold text-muted">
+              To
+              <input type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} className="h-11 rounded-full border border-line bg-surface px-3 text-sm font-semibold text-ink" />
+            </label>
+            {(from || to) && (
+              <button type="button" onClick={() => { setFrom(''); setTo('') }} className="h-11 rounded-full px-3 text-sm font-bold text-[#1e293b]">
+                Clear
+              </button>
+            )}
+          </div>
         )}
         <select value={type} onChange={(event) => setType(event.target.value)} className="h-11 rounded-full border border-line bg-surface px-3 text-sm font-semibold">
           <option value="all">All types</option>
@@ -165,7 +234,7 @@ export default function OrdersPage({ source = 'today' }) {
         {filtered.length === 0 && (
           <div className="rounded-[28px] bg-surface px-6 py-16 text-center">
             <p className="font-display text-3xl">No tickets here</p>
-            <p className="text-sm text-muted">{readOnly ? 'Try different filters.' : 'Change the filters or take a new order.'}</p>
+            <p className="text-sm text-muted">{rangeError || (readOnly ? 'Try a different date range.' : 'Change the filters or take a new order.')}</p>
           </div>
         )}
         {mode === 'cards' ? (
@@ -191,8 +260,8 @@ export default function OrdersPage({ source = 'today' }) {
               <thead className="text-[11px] uppercase tracking-wide text-muted">
                 <tr>
                   {(readOnly
-                    ? ['Ticket', 'Items', 'Guest', 'Time', 'Type', 'Amount', 'Payment', 'Prep']
-                    : ['Ticket', 'Items', 'Guest', 'Time', 'Type', 'Amount', 'Payment', 'Prep', 'Actions']
+                    ? ['Ticket', 'Items', 'Guest', 'Waiter', 'Time', 'Type', 'Amount', 'Payment', 'Prep']
+                    : ['Ticket', 'Items', 'Guest', 'Waiter', 'Time', 'Type', 'Amount', 'Payment', 'Prep', 'Actions']
                   ).map((head) => (
                     <th key={head} className="px-4 py-3 font-bold">{head}</th>
                   ))}
@@ -211,6 +280,7 @@ export default function OrdersPage({ source = 'today' }) {
                       </td>
                       <td className="max-w-[220px] px-4 py-3 text-muted">{itemsLabel(order)}</td>
                       <td className="px-4 py-3">{order.customer || 'Walk-in'}</td>
+                      <td className="px-4 py-3">{order.waiter || '—'}</td>
                       <td className="px-4 py-3">{formatTime(order.createdAt)}</td>
                       <td className="px-4 py-3">{typeLabel(order.type)}</td>
                       <td className="px-4 py-3 font-bold">{pkr(order.amount)}</td>
@@ -283,6 +353,7 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, canEdit }
           <div className="min-w-0">
             <p className="truncate text-base font-extrabold leading-none">{orderLabel(order)}</p>
             <p className="mt-1 truncate text-sm font-semibold opacity-80">{order.customer || 'Walk-in'}</p>
+            {order.waiter ? <p className="mt-0.5 truncate text-xs font-semibold opacity-75">{order.waiter}</p> : null}
           </div>
           <p className="shrink-0 text-sm font-extrabold">{pkr(order.amount)}</p>
         </div>

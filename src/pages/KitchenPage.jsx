@@ -7,13 +7,24 @@ import DealLines from '../components/ui/DealLines'
 
 const columns = [
   {
-    id: 'received',
-    title: 'Received',
-    action: 'Dispatch',
-    next: 'dispatched',
-    match: (status) => status !== 'dispatched' && status !== 'cancelled',
+    id: 'preparing',
+    title: 'Preparing',
+    action: 'Ready',
+    next: 'ready',
+    drop: 'preparing',
+    match: (status) => status !== 'ready' && status !== 'dispatched' && status !== 'cancelled',
     wash: 'bg-amber-100/80 dark:bg-amber-500/10',
     count: 'bg-amber-500 text-white',
+  },
+  {
+    id: 'ready',
+    title: 'Ready',
+    action: 'Dispatch',
+    next: 'dispatched',
+    drop: 'ready',
+    match: (status) => status === 'ready',
+    wash: 'bg-emerald-100/80 dark:bg-emerald-500/10',
+    count: 'bg-emerald-600 text-white',
   },
 ]
 
@@ -139,7 +150,7 @@ export default function KitchenPage() {
           {/* <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-orange-500">Kitchen display</p> */}
           {/* <h1 className="font-display text-2xl leading-none">The pass</h1> */}
           <p className="mt-1 text-[11px] font-bold text-stone-500">
-            Dispatch sends the ticket out{ordersLoading ? ' · syncing…' : ''}
+            Ready moves the ticket across. Dispatch sends it out{ordersLoading ? ' · syncing…' : ''}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -162,7 +173,7 @@ export default function KitchenPage() {
           </div>
         </div>
       </div>
-      <div className="mt-3 grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto pb-20 md:overflow-hidden">
+      <div className="mt-3 grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto pb-20 md:grid-cols-2 md:overflow-hidden">
         {board.map((column) => (
           <section
             key={column.id}

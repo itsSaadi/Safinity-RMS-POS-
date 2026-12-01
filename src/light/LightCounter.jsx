@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { channelFromOrderCode } from '../api'
 import { usePos } from '../context/PosContext'
 import { OfflineBar } from '../components/OfflineToggle'
-import { preparePrintWindow, printInvoice } from '../utils/printInvoice'
+import { kitchenAdditions, preparePrintWindow, printInvoice, printKitchenAdditions } from '../utils/printInvoice'
 import CategoryChips from './CategoryChips'
 import LightDialogs from './dialogs'
 import { buildLine, needsChoices } from './line'
@@ -15,7 +15,7 @@ import TopBar from './TopBar'
 
 export default function LightCounter() {
   const navigate = useNavigate()
-  const { products, productById, addLine, updateLine, toast, cart, saveEditedOrder, cancelEditOrder, menuLoading, placeOrder, user, branchLabel } = usePos()
+  const { products, productById, addLine, updateLine, toast, cart, saveEditedOrder, cancelEditOrder, menuLoading, placeOrder, user, branchLabel, editingOrder } = usePos()
   const payingLater = useRef(false)
   const [category, setCategory] = useState('all')
   const [query, setQuery] = useState('')
@@ -77,7 +77,6 @@ export default function LightCounter() {
         onKitchen={() => navigate('/kitchen')}
         onMore={() => navigate('/more')}
         onBell={() => openDialog('bell')}
-        onMenu={() => openDialog('nav')}
       />
       <OfflineBar />
       <div className="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-3 lg:flex-row">
@@ -105,9 +104,7 @@ export default function LightCounter() {
           onCustomer={() => openDialog('customer')}
           onTable={() => openDialog('table')}
           onWaiter={() => openDialog('waiter')}
-          onGuest={() => openDialog('guest')}
           onRider={() => openDialog('rider')}
-          onMenu={() => openDialog('menu')}
           onMethod={() => openDialog('method')}
           onPrint={() => openDialog('print')}
           onDiscount={() => openDialog('discount')}
@@ -135,13 +132,17 @@ export default function LightCounter() {
               toast('Add the platform order number', 'warn')
               return
             }
+            const editing = Boolean(editingOrder?.id)
+            const lineSnapshot = cart.lines
+            const additions = editing ? kitchenAdditions(lineSnapshot) : null
             let preview
-            let kitchenPreview
+            let kitchenPreview = null
             try {
               preview = preparePrintWindow()
-              kitchenPreview = preparePrintWindow()
+              if (!editing || additions.length) kitchenPreview = preparePrintWindow()
             } catch (error) {
               preview?.close()
+              kitchenPreview?.close()
               toast(error.message || 'Allow pop-ups to print invoices', 'bad')
               return
             }
@@ -160,24 +161,50 @@ export default function LightCounter() {
               })
               printInvoice('customer', order, printCtx, preview)
               try {
-                printInvoice('kitchen', order, printCtx, kitchenPreview)
+                if (editing) printKitchenAdditions(order, lineSnapshot, printCtx, kitchenPreview)
+                else printInvoice('kitchen', order, printCtx, kitchenPreview)
               } catch (error) {
-                kitchenPreview.close()
+                kitchenPreview?.close()
                 toast(error.message || 'Could not print the kitchen ticket', 'bad')
               }
             } catch (error) {
               preview.close()
-              kitchenPreview.close()
+              kitchenPreview?.close()
               toast(error.message || 'Could not send the order', 'bad')
             } finally {
               payingLater.current = false
             }
           }}
           onSaveEdit={async () => {
+            const lineSnapshot = cart.lines
+            const additions = kitchenAdditions(lineSnapshot)
+            let kitchenPreview = null
+            if (additions.length) {
+              try {
+                kitchenPreview = preparePrintWindow()
+              } catch (error) {
+                toast(error.message || 'Allow pop-ups to print the kitchen ticket', 'bad')
+                return
+              }
+            }
             try {
-              await saveEditedOrder({ method: 'later', paymentTypeId: cart.paymentTypeId })
+              const order = await saveEditedOrder({ method: 'later', paymentTypeId: cart.paymentTypeId })
+              if (kitchenPreview) {
+                try {
+                  printKitchenAdditions(order, lineSnapshot, {
+                    user,
+                    branchLabel,
+                    restaurant: user?.restaurant || {},
+                    productById,
+                  }, kitchenPreview)
+                } catch (error) {
+                  kitchenPreview.close()
+                  toast(error.message || 'Could not print the kitchen ticket', 'bad')
+                }
+              }
               navigate('/orders')
             } catch (error) {
+              kitchenPreview?.close()
               toast(error.message || 'Could not save order', 'bad')
             }
           }}
