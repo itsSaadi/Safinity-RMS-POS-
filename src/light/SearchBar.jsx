@@ -10,7 +10,7 @@ export default function SearchBar({ query, onQuery, onSubmit }) {
 
   return (
     <label className="relative block w-full max-w-xl">
-      <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[var(--pos-muted)]" />
+      <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--pos-muted)]" />
       <input
         ref={input}
         value={query}
@@ -22,7 +22,7 @@ export default function SearchBar({ query, onQuery, onSubmit }) {
           }
         }}
         placeholder="Search or scan a barcode"
-        className="h-12 w-full rounded-full border border-[var(--pos-border)] bg-white/90 pl-11 pr-4 text-sm outline-none focus:border-[var(--pos-accent)]"
+        className="h-9 w-full rounded-full border border-[var(--pos-border)] bg-white/90 pl-9 pr-3 text-xs outline-none focus:border-[var(--pos-accent)]"
       />
     </label>
   )

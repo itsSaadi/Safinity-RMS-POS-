@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom'
 import { resolveTaxPercent, summarize, usePos } from '../../context/PosContext'
 import { lineMeta, numericText, orderLabel, pkr } from '../../utils/format'
 import { INVOICE_TYPES, preparePrintWindow, printInvoice } from '../../utils/printInvoice'
+import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../../printing/printOrder'
+import { usesQzTray } from '../../printing/printSettings'
 import Overlay from '../ui/Overlay'
 import DealLines from '../ui/DealLines'
 
@@ -88,27 +90,36 @@ export default function CheckoutModal({ onClose }) {
       cardAmount: method === 'card' ? totals.total : method === 'mixed' ? cardNum : 0,
       balance: method === 'credit' ? Math.max(0, totals.total - receivedNum) : 0,
     }
+    const wasEditing = editing
+    const printCtx = {
+      user,
+      branchLabel,
+      restaurant: user?.restaurant || {},
+      productById,
+    }
     let invoiceWindow = null
-    try {
-      invoiceWindow = preparePrintWindow()
-    } catch (error) {
-      toast(error.message || 'Allow pop-ups to print the invoice', 'bad')
-      return
+    if (wasEditing || !usesQzTray(user)) {
+      try {
+        invoiceWindow = preparePrintWindow()
+        if (!wasEditing) armCustomerPrintWindow(invoiceWindow)
+      } catch (error) {
+        toast(error.message || 'Allow pop-ups to print the invoice', 'bad')
+        return
+      }
     }
     setBusy(true)
     try {
-      const wasEditing = editing
       const order = await placeOrder({ ...payment, wallet, txn })
-      try {
-        printInvoice('customer', order, {
-          user,
-          branchLabel,
-          restaurant: user?.restaurant || {},
-          productById,
-        }, invoiceWindow)
-      } catch (error) {
-        invoiceWindow.close()
-        toast(error.message || 'Could not print the invoice', 'bad')
+      if (wasEditing) {
+        try {
+          printInvoice('customer', order, printCtx, invoiceWindow)
+        } catch (error) {
+          invoiceWindow?.close()
+          toast(error.message || 'Could not print the invoice', 'bad')
+        }
+      } else if (order?.offline) {
+        const win = consumeArmedPrintWindow() || invoiceWindow
+        if (win) printInvoice('customer', order, printCtx, win)
       }
       if (wasEditing) {
         onClose?.()
@@ -117,6 +128,7 @@ export default function CheckoutModal({ onClose }) {
       }
       setDone({ ...order, change, wallet, txn, creditName })
     } catch (error) {
+      consumeArmedPrintWindow()
       invoiceWindow?.close()
       setError(error.message || 'The order did not go through')
     } finally {
@@ -140,41 +152,45 @@ export default function CheckoutModal({ onClose }) {
             {done.paymentMethod === 'cash' && <div className="flex justify-between"><span>Change</span><strong>{pkr(done.change)}</strong></div>}
             {done.balance > 0 && <div className="flex justify-between"><span>Balance</span><strong>{pkr(done.balance)}</strong></div>}
           </div>
-          <div className="mt-4 grid gap-2">
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">Print invoice</p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {INVOICE_TYPES.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    try {
-                      printInvoice(item.id, done, printCtx)
-                    } catch (error) {
-                      toast(error.message || 'Could not print', 'bad')
-                    }
-                  }}
-                  className="h-11 rounded-2xl bg-soft text-xs font-bold"
-                >
-                  {item.label}
-                </button>
-              ))}
+          {!usesQzTray(user) && (
+            <div className="mt-4 grid gap-2">
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">Print invoice</p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {INVOICE_TYPES.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      try {
+                        printInvoice(item.id, done, printCtx)
+                      } catch (error) {
+                        toast(error.message || 'Could not print', 'bad')
+                      }
+                    }}
+                    className="h-11 rounded-2xl bg-soft text-xs font-bold"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
           <div className="mt-4 flex gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                try {
-                  printInvoice('customer', done, printCtx)
-                } catch (error) {
-                  toast(error.message || 'Could not print', 'bad')
-                }
-              }}
-              className="h-12 flex-1 rounded-2xl bg-soft font-bold"
-            >
-              Print customer
-            </button>
+            {!usesQzTray(user) && (
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    printInvoice('customer', done, printCtx)
+                  } catch (error) {
+                    toast(error.message || 'Could not print', 'bad')
+                  }
+                }}
+                className="h-12 flex-1 rounded-2xl bg-soft font-bold"
+              >
+                Print customer
+              </button>
+            )}
             <button type="button" onClick={onClose} className="h-12 flex-1 rounded-2xl bg-ink font-bold text-white">New order</button>
           </div>
         </div>

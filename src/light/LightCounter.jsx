@@ -4,6 +4,8 @@ import { channelFromOrderCode } from '../api'
 import { usePos } from '../context/PosContext'
 import { OfflineBar } from '../components/OfflineToggle'
 import { preparePrintWindow, printInvoice } from '../utils/printInvoice'
+import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../printing/printOrder'
+import { usesQzTray } from '../printing/printSettings'
 import { BranchClosed, useBranchGate } from '../components/BranchHours'
 import CategoryChips from './CategoryChips'
 import LightDialogs from './dialogs'
@@ -89,10 +91,10 @@ export default function LightCounter() {
           ) : (
             <>
               <SearchBar query={query} onQuery={setQuery} onSubmit={submitSearch} />
-              <div className="mt-3">
+              <div className="mt-2">
                 <CategoryChips active={category} onChange={setCategory} />
               </div>
-              <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
+              <div className="mt-2 min-h-0 flex-1 overflow-y-auto pr-1">
                 {menuLoading ? (
                   <div className="grid h-full min-h-[240px] place-items-center rounded-[var(--pos-radius)] border border-dashed border-[var(--pos-border)] bg-white/70">
                     <div className="text-center">
@@ -141,12 +143,15 @@ export default function LightCounter() {
               toast('Add the platform order number', 'warn')
               return
             }
-            let preview
-            try {
-              preview = preparePrintWindow()
-            } catch (error) {
-              toast(error.message || 'Allow pop-ups to print invoices', 'bad')
-              return
+            let preview = null
+            if (!usesQzTray(user)) {
+              try {
+                preview = preparePrintWindow()
+                armCustomerPrintWindow(preview)
+              } catch (error) {
+                toast(error.message || 'Allow pop-ups to print invoices', 'bad')
+                return
+              }
             }
             payingLater.current = true
             const printCtx = {
@@ -161,9 +166,13 @@ export default function LightCounter() {
                 status: 'unpaid',
                 received: 0,
               })
-              printInvoice('customer', order, printCtx, preview)
+              if (order?.offline) {
+                const win = consumeArmedPrintWindow() || preview
+                if (win) printInvoice('customer', order, printCtx, win)
+              }
             } catch (error) {
-              preview.close()
+              consumeArmedPrintWindow()
+              preview?.close()
               toast(error.message || 'Could not send the order', 'bad')
             } finally {
               payingLater.current = false

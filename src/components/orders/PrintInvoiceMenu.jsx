@@ -1,6 +1,8 @@
 import { Printer } from 'lucide-react'
 import { usePos } from '../../context/PosContext'
-import { preparePrintWindow, printInvoice } from '../../utils/printInvoice'
+import { armCustomerPrintWindow, printPlacedOrder } from '../../printing/printOrder'
+import { usesQzTray } from '../../printing/printSettings'
+import { preparePrintWindow } from '../../utils/printInvoice'
 
 export default function PrintInvoiceMenu({
   order,
@@ -8,7 +10,7 @@ export default function PrintInvoiceMenu({
   buttonClassName = '',
   label,
 }) {
-  const { user, branchLabel, toast, productById } = usePos()
+  const { user, branchLabel, toast, productById, branchId } = usePos()
 
   const run = () => {
     const ctx = {
@@ -17,10 +19,13 @@ export default function PrintInvoiceMenu({
       restaurant: user?.restaurant || {},
       productById,
     }
-    let customerWindow
+    let customerWindow = null
     try {
-      customerWindow = preparePrintWindow()
-      printInvoice('customer', order, ctx, customerWindow)
+      if (!usesQzTray(user)) {
+        customerWindow = preparePrintWindow()
+        armCustomerPrintWindow(customerWindow)
+      }
+      void printPlacedOrder(order, { ...ctx, toast, branchId: branchId || user?.branch?.id })
     } catch (error) {
       customerWindow?.close()
       toast(error.message || 'Could not print', 'bad')

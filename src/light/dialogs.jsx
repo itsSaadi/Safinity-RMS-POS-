@@ -8,6 +8,8 @@ import { resolveTaxPercent, summarize, usePos } from '../context/PosContext'
 import { choiceGroupError, choiceHint, choiceIds, groupLimits, hydrateChoiceMap, lineGroups, stateKey, toggleGroupChoice } from '../utils/choices'
 import { formatTime, itemsLabel, lineMeta, numericText, orderLabel, prepLabel, sameDay } from '../utils/format'
 import { INVOICE_TYPES, preparePrintWindow, printInvoice } from '../utils/printInvoice'
+import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../printing/printOrder'
+import { usesQzTray } from '../printing/printSettings'
 import Button from './Button'
 import Chip from './Chip'
 import ChoicePicker from '../components/ui/ChoicePicker'
@@ -892,27 +894,36 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
       cardAmount: method === 'card' ? totals.total : method === 'mixed' ? cardNum : 0,
       balance: method === 'later' ? totals.total : method === 'credit' ? Math.max(0, totals.total - receivedNum) : 0,
     }
+    const wasEditing = editing
+    const printCtx = {
+      user,
+      branchLabel,
+      restaurant: user?.restaurant || {},
+      productById,
+    }
     let invoiceWindow = null
-    try {
-      invoiceWindow = preparePrintWindow()
-    } catch (error) {
-      toast(error.message || 'Allow pop-ups to print the invoice', 'bad')
-      return
+    if (wasEditing || !usesQzTray(user)) {
+      try {
+        invoiceWindow = preparePrintWindow()
+        if (!wasEditing) armCustomerPrintWindow(invoiceWindow)
+      } catch (error) {
+        toast(error.message || 'Allow pop-ups to print the invoice', 'bad')
+        return
+      }
     }
     setBusy(true)
     try {
-      const wasEditing = editing
       const order = await placeOrder({ ...payment, wallet, txn })
-      try {
-        printInvoice('customer', order, {
-          user,
-          branchLabel,
-          restaurant: user?.restaurant || {},
-          productById,
-        }, invoiceWindow)
-      } catch (error) {
-        invoiceWindow.close()
-        toast(error.message || 'Could not print the invoice', 'bad')
+      if (wasEditing) {
+        try {
+          printInvoice('customer', order, printCtx, invoiceWindow)
+        } catch (error) {
+          invoiceWindow?.close()
+          toast(error.message || 'Could not print the invoice', 'bad')
+        }
+      } else if (order?.offline) {
+        const win = consumeArmedPrintWindow() || invoiceWindow
+        if (win) printInvoice('customer', order, printCtx, win)
       }
       if (wasEditing) {
         close()
@@ -921,6 +932,7 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
       }
       setDone({ ...order, change })
     } catch (err) {
+      consumeArmedPrintWindow()
       invoiceWindow?.close()
       setError(err.message || 'Payment did not go through')
     } finally {
@@ -957,18 +969,20 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
         footer={(
           <>
             <Button onClick={close}>New order</Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                try {
-                  printInvoice('customer', done, printCtx)
-                } catch (error) {
-                  toast(error.message || 'Could not print', 'bad')
-                }
-              }}
-            >
-              Print customer
-            </Button>
+            {!usesQzTray(user) && (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  try {
+                    printInvoice('customer', done, printCtx)
+                  } catch (error) {
+                    toast(error.message || 'Could not print', 'bad')
+                  }
+                }}
+              >
+                Print customer
+              </Button>
+            )}
           </>
         )}
       >
@@ -978,26 +992,28 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
           <p className="capitalize">Method {done.paymentMethod}</p>
           {done.change > 0 && <p>Change {money(done.change)}</p>}
           {done.paymentStatus === 'unpaid' && <p>Pay later · due {money(done.balance)}</p>}
-          <div className="grid gap-2 pt-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--pos-muted)]">Print invoice</p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {INVOICE_TYPES.map((item) => (
-                <Button
-                  key={item.id}
-                  variant="secondary"
-                  onClick={() => {
-                    try {
-                      printInvoice(item.id, done, printCtx)
-                    } catch (error) {
-                      toast(error.message || 'Could not print', 'bad')
-                    }
-                  }}
-                >
-                  {item.label}
-                </Button>
-              ))}
+          {!usesQzTray(user) && (
+            <div className="grid gap-2 pt-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--pos-muted)]">Print invoice</p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {INVOICE_TYPES.map((item) => (
+                  <Button
+                    key={item.id}
+                    variant="secondary"
+                    onClick={() => {
+                      try {
+                        printInvoice(item.id, done, printCtx)
+                      } catch (error) {
+                        toast(error.message || 'Could not print', 'bad')
+                      }
+                    }}
+                  >
+                    {item.label}
+                  </Button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </Modal>
     )

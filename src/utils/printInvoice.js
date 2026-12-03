@@ -123,7 +123,8 @@ function totalsHtml(order) {
   }).join('')
 }
 
-function shell(title, body) {
+function shell(title, body, options = {}) {
+  const autoPrint = options.autoPrint !== false
   return `<!doctype html>
 <html>
 <head>
@@ -205,12 +206,12 @@ function shell(title, body) {
 </head>
 <body>
   <div class="ticket">${body}</div>
-  ${PRINT_SCRIPT}
+  ${autoPrint ? PRINT_SCRIPT : ''}
 </body>
 </html>`
 }
 
-function buildCustomerHtml(order, ctx) {
+function buildCustomerHtml(order, ctx, options) {
   const shop = shopInfo(ctx)
   const meta = metaRows(order, ctx.user)
   const paid = String(order.paymentStatus || '').toLowerCase() === 'paid'
@@ -238,7 +239,11 @@ function buildCustomerHtml(order, ctx) {
       <div>Powered By Safinity RMS</div>
       <div>${esc(formatDateTime(new Date()))}</div>
     </div>
-  `)
+  `, options)
+}
+
+export function customerInvoiceDocument(order, ctx = {}) {
+  return buildCustomerHtml(attachDealLines(order, ctx), ctx, { autoPrint: false })
 }
 
 function buildProvisionHtml(order, ctx) {

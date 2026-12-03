@@ -1,6 +1,6 @@
 export default function EmptyBasket({ className = '' }) {
   return (
-    <svg viewBox="0 0 220 190" className={`mx-auto h-40 w-40 ${className}`.trim()} aria-hidden="true">
+    <svg viewBox="0 0 220 190" className={`mx-auto ${className || 'h-40 w-40'}`} aria-hidden="true">
       <ellipse cx="110" cy="176" rx="54" ry="6" fill="#e2e8f0" />
       <path d="M62 88c2-38 94-38 96 0" fill="none" stroke="#c4a574" strokeWidth="7" strokeLinecap="round" />
       <path d="M40 98h140l-12 60c-1 10-10 16-20 16H72c-10 0-19-6-20-16L40 98z" fill="#f6e7cf" stroke="#d7b98a" strokeWidth="3" />

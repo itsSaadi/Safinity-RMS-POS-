@@ -75,48 +75,48 @@ export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onB
   }
 
   return (
-    <header className="relative z-40 flex shrink-0 items-center justify-between gap-3 px-3 py-3">
-      <div className="flex items-center gap-2">
-        <BranchLogo size={48} className="rounded-2xl border border-[#d9e4f5] p-1" />
-        <button type="button" aria-label="Back" onClick={onBack} className="grid h-12 w-12 place-items-center rounded-full border border-[var(--pos-border)] bg-white/80 text-[var(--pos-text)] active:bg-white">
-          <ArrowLeft size={18} />
+    <header className="relative z-40 flex shrink-0 items-center justify-between gap-2 px-3 py-2">
+      <div className="flex items-center gap-1.5">
+        <BranchLogo size={36} className="rounded-xl border border-[#d9e4f5] p-0.5" />
+        <button type="button" aria-label="Back" onClick={onBack} className="grid h-9 w-9 place-items-center rounded-full border border-[var(--pos-border)] bg-white/80 text-[var(--pos-text)] active:bg-white">
+          <ArrowLeft size={16} />
         </button>
-        <button type="button" onClick={onNew} className="inline-flex h-12 items-center gap-2 rounded-[var(--pos-radius)] bg-[var(--pos-dark)] px-4 text-sm font-semibold text-white active:bg-black">
-          <Plus size={16} />
+        <button type="button" onClick={onNew} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--pos-dark)] px-3 text-xs font-semibold text-white active:bg-black">
+          <Plus size={14} />
           New Order
         </button>
-        <BranchHours />
+        <BranchHours size="dense" />
       </div>
-      <div className="flex min-w-0 items-center justify-end gap-2">
-        <div className="flex items-center gap-2 overflow-x-auto">
-        <OfflineToggle />
+      <div className="flex min-w-0 items-center justify-end gap-1.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto">
+        <OfflineToggle compact />
         <button
           type="button"
           aria-label="Refresh menu"
           disabled={refreshing}
           onClick={() => refreshDesk()}
-          className="inline-flex h-12 shrink-0 items-center gap-2 rounded-full border border-[var(--pos-border)] bg-white/80 px-4 text-sm font-medium active:bg-white disabled:opacity-60"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[var(--pos-border)] bg-white/80 px-3 text-xs font-medium active:bg-white disabled:opacity-60"
         >
-          <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
+          <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
           Refresh
         </button>
         {can('order:read') && <Pill icon={ClipboardList} label="Today Orders" onClick={onOrders} />}
         {can('kitchen:read') && <Pill icon={ChefHat} label="Kitchen" onClick={onKitchen} />}
         <Pill icon={LayoutGrid} label="More" onClick={onMore} />
         </div>
-        <LogoutButton />
+        <LogoutButton size="sm" />
         <div ref={profileRef} className="relative shrink-0">
           <button
             type="button"
             aria-label="Account"
             aria-expanded={profileOpen}
             onClick={() => setProfileOpen((value) => !value)}
-            className="flex h-12 items-center gap-2 rounded-full border border-[var(--pos-border)] bg-white/80 py-1 pl-1 pr-3 active:bg-white"
+            className="flex h-9 items-center gap-1.5 rounded-full border border-[var(--pos-border)] bg-white/80 py-0.5 pl-0.5 pr-2.5 active:bg-white"
           >
-            <span className="grid h-10 w-10 place-items-center rounded-full bg-[var(--pos-accent,#1e293b)] text-sm font-bold text-white">
+            <span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--pos-accent,#1e293b)] text-[11px] font-bold text-white">
               {initials}
             </span>
-            <span className="max-w-[8rem] truncate text-left text-sm font-semibold text-[var(--pos-text)]">
+            <span className="max-w-[7rem] truncate text-left text-xs font-semibold text-[var(--pos-text)]">
               {person}
             </span>
           </button>
@@ -155,11 +155,11 @@ export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onB
           </div>,
           document.body,
         )}
-        <button type="button" aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={toggleFull} className="grid h-12 w-12 shrink-0 place-items-center rounded-full border border-[var(--pos-border)] bg-white/80 active:bg-white">
-          {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+        <button type="button" aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={toggleFull} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[var(--pos-border)] bg-white/80 active:bg-white">
+          {full ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
         </button>
-        <button type="button" aria-label="Notifications" onClick={onBell} className="grid h-12 w-12 shrink-0 place-items-center rounded-full border border-[var(--pos-border)] bg-white/80 active:bg-white">
-          <Bell size={16} />
+        <button type="button" aria-label="Notifications" onClick={onBell} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[var(--pos-border)] bg-white/80 active:bg-white">
+          <Bell size={14} />
         </button>
       </div>
     </header>
@@ -168,8 +168,8 @@ export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onB
 
 function Pill({ icon: Icon, label, onClick }) {
   return (
-    <button type="button" onClick={onClick} className="inline-flex h-12 shrink-0 items-center gap-2 rounded-full border border-[var(--pos-border)] bg-white/80 px-4 text-sm font-medium active:bg-white">
-      <Icon size={15} />
+    <button type="button" onClick={onClick} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[var(--pos-border)] bg-white/80 px-3 text-xs font-medium active:bg-white">
+      <Icon size={13} />
       {label}
     </button>
   )

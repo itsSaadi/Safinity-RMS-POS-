@@ -64,6 +64,8 @@ import { hydrateChoiceMap, lineGroups } from '../utils/choices'
 import { closedCartMessage, readBranchGate } from '../utils/branchHours'
 import { orderLabel, uid } from '../utils/format'
 import { itemSignature } from '../utils/printInvoice'
+import { printPlacedOrder } from '../printing/printOrder'
+import { watchPrintSettings } from '../printing/printSettings'
 
 const PosContext = createContext(null)
 
@@ -316,6 +318,10 @@ export function PosProvider({ children }) {
     document.documentElement.classList.remove('dark')
     sessionStorage.setItem('orra-theme', 'light')
   }, [theme])
+
+  const printSessionRef = useRef({ user: null, branchId: '' })
+  printSessionRef.current = { user, branchId }
+  useEffect(() => watchPrintSettings(() => printSessionRef.current), [])
 
   useEffect(() => {
     setStoredCart(cart)
@@ -1279,6 +1285,14 @@ export function PosProvider({ children }) {
         upsertOrder(mapped)
         clearCart()
         toast('Order placed unpaid — no pay permission', 'warn')
+        void printPlacedOrder(mapped, {
+          user,
+          branchLabel,
+          restaurant: user?.restaurant || {},
+          productById,
+          toast,
+          branchId,
+        })
         return mapped
       }
       if (!body.paymentTypeId) throw new Error('Choose a payment type')
@@ -1301,6 +1315,14 @@ export function PosProvider({ children }) {
     }
     clearCart()
     toast(payNow ? `Order ${mapped.orderNumber} paid` : `Order ${mapped.orderNumber} sent`)
+    void printPlacedOrder(mapped, {
+      user,
+      branchLabel,
+      restaurant: user?.restaurant || {},
+      productById,
+      toast,
+      branchId,
+    })
     return mapped
   }
 

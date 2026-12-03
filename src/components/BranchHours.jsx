@@ -120,11 +120,11 @@ export default function BranchHours({ variant = 'pill', size = 'md', className =
     )
   }
 
-  const compact = size === 'sm'
+  const compact = size === 'sm' || size === 'dense'
   const closed = hours.known && hours.closed
   return (
     <div
-      className={`shrink-0 items-center rounded-full border border-[#d9e4f5] bg-white/95 ${compact ? 'hidden h-9 gap-1.5 pl-1 pr-2.5 lg:inline-flex' : 'hidden h-12 gap-2 pl-1.5 pr-3 md:inline-flex'}`}
+      className={`shrink-0 items-center rounded-full border border-[#d9e4f5] bg-white/95 ${compact ? 'h-9 gap-1.5 pl-1 pr-2.5' : 'h-12 gap-2 pl-1.5 pr-3'} ${size === 'sm' ? 'hidden lg:inline-flex' : 'hidden md:inline-flex'}`}
       title={`${hours.name ? `${hours.name} · ` : ''}${hours.open} to ${hours.close}`}
     >
       <span className={`grid place-items-center rounded-full ${compact ? 'h-7 w-7' : 'h-9 w-9'} ${closed ? 'bg-[#fff1f2] text-[#be123c]' : 'bg-[#ecfdf5] text-[#047857]'}`}>

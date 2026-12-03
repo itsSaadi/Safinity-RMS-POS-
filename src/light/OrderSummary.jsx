@@ -25,17 +25,17 @@ export default function OrderSummary({ totals, methodLabel, onMethod }) {
     : (totals.taxInclusive ? 'Tax incl.' : 'Tax')
 
   return (
-    <div className="border-t border-[var(--pos-border)] px-4 py-3">
-      <div className="flex items-center justify-between gap-3">
-        <button type="button" onClick={() => setOpen((value) => !value)} className="flex min-h-11 items-center gap-2 text-left text-xs text-[var(--pos-muted)]">
-          Subtotal {money(totals.subtotal)} · Charges {money(charges)}
-          <ChevronDown size={16} className={open ? 'rotate-180' : ''} />
+    <div className="border-t border-[var(--pos-border)] px-3 py-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <button type="button" onClick={() => setOpen((value) => !value)} className="flex h-8 min-w-0 items-center gap-1.5 text-left text-[11px] text-[var(--pos-muted)]">
+          <span className="truncate">Subtotal {money(totals.subtotal)} · Charges {money(charges)}</span>
+          <ChevronDown size={14} className={`shrink-0 ${open ? 'rotate-180' : ''}`} />
         </button>
-        <button type="button" onClick={onMethod} className="h-11 rounded-full border border-[var(--pos-border)] px-4 text-xs font-semibold uppercase tracking-wide active:bg-[#eef3fb]">
+        <button type="button" onClick={onMethod} className="h-8 shrink-0 rounded-full border border-[var(--pos-border)] px-3 text-[11px] font-semibold uppercase tracking-wide active:bg-[#eef3fb]">
           {methodLabel}
         </button>
       </div>
-      <div className={`mt-2 grid gap-2 ${deliveryLike ? 'grid-cols-2' : 'grid-cols-1'}`}>
+      <div className={`mt-1.5 grid gap-1.5 ${deliveryLike ? 'grid-cols-2' : 'grid-cols-1'}`}>
         <ChargeField
           label="Service"
           value={serviceValue}
@@ -43,7 +43,7 @@ export default function OrderSummary({ totals, methodLabel, onMethod }) {
         />
         {deliveryLike && (
           fees.hasTiers ? (
-            <DeliveryRadius />
+            <DeliveryRadius compact />
           ) : (
             <ChargeField
               label="Delivery"
@@ -78,7 +78,7 @@ function ChargeField({ label, value, onChange }) {
         autoComplete="off"
         value={value}
         onChange={(event) => onChange(numericText(event.target.value))}
-        className="mt-1 h-9 w-full rounded-lg border border-[var(--pos-border)] bg-white px-2 text-sm font-semibold text-[var(--pos-text)] outline-none focus:border-[var(--pos-accent)]"
+        className="mt-0.5 h-7 w-full rounded-lg border border-[var(--pos-border)] bg-white px-2 text-xs font-semibold text-[var(--pos-text)] outline-none focus:border-[var(--pos-accent)]"
       />
     </label>
   )

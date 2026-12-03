@@ -436,6 +436,11 @@ export async function createOrder(body) {
   return api('/orders', { method: 'POST', body: JSON.stringify(body) })
 }
 
+export function fetchPrintSettingsByMac(branchId, mac) {
+  const query = new URLSearchParams({ mac: String(mac || '') })
+  return api(`/branches/${encodeURIComponent(branchId)}/print-settings/by-mac?${query}`, { fresh: true })
+}
+
 export async function fetchOrders(params = {}) {
   const query = new URLSearchParams()
   Object.entries(params).forEach(([key, value]) => {
@@ -632,6 +637,8 @@ export function mapOrder(row, extras = {}) {
         })).filter((choice) => choice.name),
         addons: [],
         instructions: item.notes || '',
+        categoryId: item.categoryId ? String(item.categoryId._id || item.categoryId.id || item.categoryId) : '',
+        categoryName: item.categoryName || '',
         ready: Boolean(item.ready),
       }
     }),
