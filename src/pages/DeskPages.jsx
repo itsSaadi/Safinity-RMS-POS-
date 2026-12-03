@@ -158,6 +158,7 @@ export function StatsPage() {
       printSalesReport({
         cashier: user?.name || 'Cashier',
         branch: branchLabel,
+        logoUrl: user?.branch?.logoUrl || '',
         from: range.from,
         to: range.to,
         summary,

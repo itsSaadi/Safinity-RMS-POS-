@@ -3,10 +3,11 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Bike, Minus, Pencil, Plus, ShoppingBag, Trash2, UtensilsCrossed, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { isTableLocked, needsItemReduceApproval } from '../../api'
+import { useBranchGate } from '../BranchHours'
+import EmptyBasket from '../EmptyBasket'
 import DeliveryRadius from '../DeliveryRadius'
 import { usePos, resolveTaxPercent, summarize } from '../../context/PosContext'
 import { lineMeta, numericText, pkr } from '../../utils/format'
-import { kitchenAdditions, preparePrintWindow, printKitchenAdditions } from '../../utils/printInvoice'
 import FoodImage from '../ui/FoodImage'
 import DealLines from '../ui/DealLines'
 import { ReducePinDialog } from '../../light/dialogs'
@@ -21,13 +22,14 @@ const icons = {
 
 export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
   const navigate = useNavigate()
-  const { cart, updateCart, setOrderType, setQty, removeLine, clearCart, riders, tables, waiters, zones, orderTypes, orderChannel, toast, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, orders, editingOrder, saveEditedOrder, cancelEditOrder, user, branchLabel, productById } = usePos()
+  const { cart, updateCart, setOrderType, setQty, removeLine, clearCart, riders, tables, waiters, zones, orderTypes, orderChannel, toast, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, orders, editingOrder, saveEditedOrder, cancelEditOrder, user } = usePos()
   const serviceTypes = orderTypes
   const selectedPayment = paymentTypes.find((item) => item.id === cart.paymentTypeId)
   const fees = { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 }
   const deliveryLike = ['delivery', 'foodpanda', 'bite'].includes(orderChannel)
   const totals = summarize(cart, resolveTaxPercent(selectedPayment, { cashTaxPercent, cardTaxPercent, method: selectedPayment?.kind }), taxInclusive, fees)
   const [confirmClear, setConfirmClear] = useState(false)
+  const branchGate = useBranchGate()
   const editing = Boolean(editingOrder?.id)
   const needsApproval = needsItemReduceApproval(user)
   const [pinAsk, setPinAsk] = useState(null)
@@ -181,9 +183,10 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
         </AnimatePresence>
 
         {cart.lines.length === 0 && (
-          <div className="rounded-[28px] bg-soft px-4 py-10 text-center">
-            <p className="font-display text-2xl">The pass is clear</p>
-            <p className="mt-1 text-sm text-muted">Tap a dish to build this ticket.</p>
+          <div className="rounded-[28px] bg-soft px-4 py-8 text-center">
+            <EmptyBasket />
+            <p className="font-display text-2xl">The basket is empty</p>
+            <p className="mt-1 text-sm text-muted">{branchGate.closed ? 'The branch is closed.' : 'Tap a dish to build this ticket.'}</p>
           </div>
         )}
 
@@ -282,36 +285,11 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
                   toast(missing, 'warn')
                   return
                 }
-                const lineSnapshot = cart.lines
-                const additions = kitchenAdditions(lineSnapshot)
-                let kitchenPreview = null
-                if (additions.length) {
-                  try {
-                    kitchenPreview = preparePrintWindow()
-                  } catch (error) {
-                    toast(error.message || 'Allow pop-ups to print the kitchen ticket', 'bad')
-                    return
-                  }
-                }
                 try {
-                  const order = await saveEditedOrder({ method: 'later', paymentTypeId: cart.paymentTypeId })
-                  if (kitchenPreview) {
-                    try {
-                      printKitchenAdditions(order, lineSnapshot, {
-                        user,
-                        branchLabel,
-                        restaurant: user?.restaurant || {},
-                        productById,
-                      }, kitchenPreview)
-                    } catch (error) {
-                      kitchenPreview.close()
-                      toast(error.message || 'Could not print the kitchen ticket', 'bad')
-                    }
-                  }
+                  await saveEditedOrder({ method: 'later', paymentTypeId: cart.paymentTypeId })
                   onClose?.()
                   navigate('/orders')
                 } catch (error) {
-                  kitchenPreview?.close()
                   toast(error.message || 'Could not save order', 'bad')
                 }
               }}

@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { Bell, ChefHat, ClipboardList, Home, LayoutGrid, LogOut, MapPin, Maximize2, Minimize2, RefreshCw } from 'lucide-react'
+import { Bell, ChefHat, ClipboardList, Home, LayoutGrid, LogOut, Maximize2, Minimize2, RefreshCw } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { employee, restaurant } from '../../data/catalog'
 import { notifications } from '../../data/seed'
+import BranchHours from '../BranchHours'
+import BranchLogo from '../BranchLogo'
+import LogoutButton from '../LogoutButton'
 import OfflineToggle from '../OfflineToggle'
 import { usePos } from '../../context/PosContext'
 import { useLayout } from '../../layoutPref'
@@ -11,8 +14,8 @@ import { formatClock, formatDate } from '../../utils/format'
 
 const links = [
   { to: '/', label: 'Home', icon: Home, end: true },
-  { to: '/orders', label: 'Today Orders', icon: ClipboardList },
-  { to: '/kitchen', label: 'Kitchen', icon: ChefHat },
+  { to: '/orders', label: 'Today Orders', icon: ClipboardList, permission: 'order:read' },
+  { to: '/kitchen', label: 'Kitchen', icon: ChefHat, permission: 'kitchen:read' },
   { to: '/more', label: 'More', icon: LayoutGrid },
 ]
 
@@ -24,8 +27,14 @@ function linkActive(path, link) {
   return path === link.to
 }
 
+function useNavLinks() {
+  const { can } = usePos()
+  return links.filter((link) => !link.permission || can(link.permission))
+}
+
 export default function TopBar() {
   const { theme, signOut, user, branchLabel, refreshDesk, refreshing } = usePos()
+  const navLinks = useNavLinks()
   const lightBar = useLayout() === 'light' && theme !== 'dark'
   const person = user?.name || employee.name
   const role = user?.role_name || employee.role
@@ -53,19 +62,20 @@ export default function TopBar() {
   return (
     <header className={`relative z-40 grid h-14 shrink-0 grid-cols-[auto_1fr_auto] items-center gap-3 px-3 md:px-4 ${lightBar ? 'border-b border-line bg-white/85 text-ink backdrop-blur-md' : 'bg-nav text-white'}`}>
       <div className="flex items-center gap-2">
-        <span className="grid h-9 w-9 place-items-center rounded-xl bg-orange-500 font-display text-xl text-white">O</span>
+        <BranchLogo
+          size={36}
+          className="rounded-xl"
+          fallback={<span className="grid h-9 w-9 place-items-center rounded-xl bg-orange-500 font-display text-xl text-white">S</span>}
+        />
         <div className="leading-tight">
-          <p className="font-display text-lg tracking-tight">{restaurant.name}</p>
-          <p className={`text-[10px] uppercase tracking-[0.22em] ${lightBar ? 'text-muted' : 'text-white/45'}`}>Restaurant POS</p>
+          <p className="font-display text-lg tracking-tight">{branchLabel || 'Safinity RMS'}</p>
+          {branchLabel && <p className={`text-[10px] uppercase tracking-[0.22em] ${lightBar ? 'text-muted' : 'text-white/45'}`}>Safinity RMS</p>}
         </div>
-        <div className={`ml-1 hidden items-center gap-2 rounded-full px-3 py-2 text-sm lg:flex ${lightBar ? 'border border-line bg-white text-ink' : 'bg-white/8 text-white/80'}`}>
-          <MapPin size={15} className={lightBar ? 'text-orange-600' : 'text-orange-400'} />
-          {branchLabel || restaurant.branch}
-        </div>
+        <BranchHours size="sm" />
       </div>
 
       <nav className="hidden items-center justify-self-center gap-1 rounded-full bg-white/5 p-1 lg:flex">
-        {links.map((link) => {
+        {navLinks.map((link) => {
           const isActive = linkActive(location.pathname, link)
           return (
             <NavLink
@@ -99,6 +109,7 @@ export default function TopBar() {
         <IconButton light={lightBar} label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={toggleFull}>
           {full ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
         </IconButton>
+        <LogoutButton size="sm" />
         <button type="button" onClick={() => setOpen(open === 'profile' ? null : 'profile')} className={`ml-1 flex items-center gap-2 rounded-full py-1 pl-1 pr-3 ${lightBar ? 'border border-line bg-white' : 'bg-white/8'}`}>
           <span className="grid h-9 w-9 place-items-center rounded-full bg-orange-500 text-sm font-bold">{initials}</span>
           <span className="hidden text-left leading-tight sm:block">
@@ -128,9 +139,11 @@ export default function TopBar() {
             <div className="p-4">
               <p className="font-display text-2xl">{person}</p>
               <p className="text-sm text-muted">{role} · {restaurant.counter}</p>
-              <div className="mt-4 rounded-2xl bg-soft px-4 py-3 text-sm">
-                <p className="text-muted">{branchLabel || restaurant.branch}, {restaurant.city}</p>
+              <div className="mt-4 flex items-center gap-3 rounded-2xl bg-soft px-4 py-3 text-sm">
+                <BranchLogo size={40} className="rounded-xl" />
+                <p className="text-muted">{branchLabel || 'Safinity RMS'}</p>
               </div>
+              <BranchHours variant="card" className="mt-3" />
               <button
                 type="button"
                 onClick={async () => {
@@ -177,10 +190,14 @@ function Panel({ children, onClose }) {
 export function BottomNav() {
   const location = useLocation()
   const { theme } = usePos()
+  const navLinks = useNavLinks()
   const lightBar = useLayout() === 'light' && theme !== 'dark'
   return (
-    <nav className={`fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 px-2 py-2 lg:hidden ${lightBar ? 'border-t border-line bg-white/95 text-ink backdrop-blur' : 'border-t border-white/10 bg-nav text-white'}`}>
-      {links.map((link) => {
+    <nav
+      className={`fixed inset-x-0 bottom-0 z-40 grid px-2 py-2 lg:hidden ${lightBar ? 'border-t border-line bg-white/95 text-ink backdrop-blur' : 'border-t border-white/10 bg-nav text-white'}`}
+      style={{ gridTemplateColumns: `repeat(${navLinks.length}, minmax(0, 1fr))` }}
+    >
+      {navLinks.map((link) => {
         const isActive = linkActive(location.pathname, link)
         return (
           <NavLink

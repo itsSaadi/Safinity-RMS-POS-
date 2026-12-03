@@ -3,7 +3,7 @@ import { Banknote, Check, CreditCard, Smartphone, Wallet, X } from 'lucide-react
 import { useNavigate } from 'react-router-dom'
 import { resolveTaxPercent, summarize, usePos } from '../../context/PosContext'
 import { lineMeta, numericText, orderLabel, pkr } from '../../utils/format'
-import { INVOICE_TYPES, kitchenAdditions, preparePrintWindow, printInvoice, printKitchenAdditions } from '../../utils/printInvoice'
+import { INVOICE_TYPES, preparePrintWindow, printInvoice } from '../../utils/printInvoice'
 import Overlay from '../ui/Overlay'
 import DealLines from '../ui/DealLines'
 
@@ -88,35 +88,27 @@ export default function CheckoutModal({ onClose }) {
       cardAmount: method === 'card' ? totals.total : method === 'mixed' ? cardNum : 0,
       balance: method === 'credit' ? Math.max(0, totals.total - receivedNum) : 0,
     }
-    const lineSnapshot = cart.lines
-    const additions = editing ? kitchenAdditions(lineSnapshot) : null
-    let kitchenWindow = null
-    if (!editing || additions.length) {
-      try {
-        kitchenWindow = preparePrintWindow()
-      } catch (error) {
-        toast(error.message || 'Allow pop-ups to print the kitchen ticket', 'bad')
-        return
-      }
+    let invoiceWindow = null
+    try {
+      invoiceWindow = preparePrintWindow()
+    } catch (error) {
+      toast(error.message || 'Allow pop-ups to print the invoice', 'bad')
+      return
     }
     setBusy(true)
     try {
       const wasEditing = editing
       const order = await placeOrder({ ...payment, wallet, txn })
-      if (kitchenWindow) {
-        try {
-          const printCtx = {
-            user,
-            branchLabel,
-            restaurant: user?.restaurant || {},
-            productById,
-          }
-          if (wasEditing) printKitchenAdditions(order, lineSnapshot, printCtx, kitchenWindow)
-          else printInvoice('kitchen', order, printCtx, kitchenWindow)
-        } catch (error) {
-          kitchenWindow.close()
-          toast(error.message || 'Could not print the kitchen ticket', 'bad')
-        }
+      try {
+        printInvoice('customer', order, {
+          user,
+          branchLabel,
+          restaurant: user?.restaurant || {},
+          productById,
+        }, invoiceWindow)
+      } catch (error) {
+        invoiceWindow.close()
+        toast(error.message || 'Could not print the invoice', 'bad')
       }
       if (wasEditing) {
         onClose?.()
@@ -125,8 +117,8 @@ export default function CheckoutModal({ onClose }) {
       }
       setDone({ ...order, change, wallet, txn, creditName })
     } catch (error) {
-      kitchenWindow?.close()
-      setError(error.message || 'The order did not reach Orra')
+      invoiceWindow?.close()
+      setError(error.message || 'The order did not go through')
     } finally {
       setBusy(false)
     }

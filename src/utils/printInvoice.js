@@ -15,13 +15,42 @@ function esc(value) {
 
 function shopInfo(ctx = {}) {
   const restaurant = ctx.restaurant || {}
-  const branch = ctx.branchLabel || restaurant.branch || ''
+  const branch = ctx.user?.branch || {}
+  const branchName = ctx.branchLabel || branch.name || restaurant.branch || ''
   return {
-    name: restaurant.name || branch || 'Restaurant',
-    address: restaurant.address || [branch, restaurant.city].filter(Boolean).join(', '),
+    name: branchName || 'Safinity RMS',
+    address: branch.address || restaurant.address || [branchName, restaurant.city].filter(Boolean).join(', '),
     phone: restaurant.phone || '',
+    logo: String(branch.logoUrl || restaurant.logoUrl || '').trim(),
   }
 }
+
+function logoHtml(url) {
+  if (!url) return ''
+  return `<img class="logo" src="${esc(url)}" alt="" />`
+}
+
+const PRINT_SCRIPT = `
+  <script>
+    function goPrint() {
+      if (window.__printed) return;
+      window.__printed = true;
+      try { window.focus(); window.print(); } catch (e) {}
+    }
+    function arm() {
+      var pending = Array.prototype.filter.call(document.images || [], function (img) { return !img.complete; });
+      if (!pending.length) { setTimeout(goPrint, 200); return; }
+      var left = pending.length;
+      function done() { left -= 1; if (left <= 0) setTimeout(goPrint, 80); }
+      Array.prototype.forEach.call(pending, function (img) {
+        img.addEventListener('load', done);
+        img.addEventListener('error', done);
+      });
+      setTimeout(goPrint, 1800);
+    }
+    if (document.readyState === 'complete') arm();
+    else window.addEventListener('load', arm);
+  </script>`
 
 function metaRows(order, user) {
   const created = order.createdAt ? new Date(order.createdAt) : new Date()
@@ -159,6 +188,14 @@ function shell(title, body) {
       margin: 12px 0 8px;
       text-transform: uppercase;
     }
+    .logo {
+      display: block;
+      height: 64px;
+      width: auto;
+      max-width: 70%;
+      object-fit: contain;
+      margin: 0 auto 8px;
+    }
     .footer { text-align: center; color: #666; font-size: 11px; }
     @media print {
       body { margin: 0; }
@@ -168,16 +205,7 @@ function shell(title, body) {
 </head>
 <body>
   <div class="ticket">${body}</div>
-  <script>
-    function goPrint() {
-      try { window.focus(); window.print(); } catch (e) {}
-    }
-    if (document.readyState === 'complete') {
-      setTimeout(goPrint, 250);
-    } else {
-      window.addEventListener('load', function () { setTimeout(goPrint, 250); });
-    }
-  </script>
+  ${PRINT_SCRIPT}
 </body>
 </html>`
 }
@@ -188,6 +216,7 @@ function buildCustomerHtml(order, ctx) {
   const paid = String(order.paymentStatus || '').toLowerCase() === 'paid'
   return shell(`Customer Invoice ${orderLabel(order)}`, `
     <div class="center">
+      ${logoHtml(shop.logo)}
       <div class="shop-name">${esc(shop.name)}</div>
       ${shop.address ? `<div class="muted">${esc(shop.address)}</div>` : ''}
       ${shop.phone ? `<div class="muted">${esc(shop.phone)}</div>` : ''}
@@ -213,10 +242,15 @@ function buildCustomerHtml(order, ctx) {
 }
 
 function buildProvisionHtml(order, ctx) {
+  const shop = shopInfo(ctx)
   const meta = metaRows(order, ctx.user)
   const paid = String(order.paymentStatus || '').toLowerCase() === 'paid'
   return shell(`Provision Invoice ${orderLabel(order)}`, `
-    <div class="center title">Provision Invoice</div>
+    <div class="center">
+      ${logoHtml(shop.logo)}
+      <div class="shop-name">${esc(shop.name)}</div>
+      <div class="title">Provision Invoice</div>
+    </div>
     <div class="grid meta">
       <div>${meta.left.map(([k, v]) => `<div><span class="label">${esc(k)}:</span> ${esc(v)}</div>`).join('')}</div>
       <div>${meta.right.map(([k, v]) => `<div><span class="label">${esc(k)}:</span> ${esc(v)}</div>`).join('')}</div>
@@ -261,12 +295,19 @@ export function kitchenAdditions(lines = []) {
   })
 }
 
-function buildKitchenHtml(order) {
+function buildKitchenHtml(order, ctx) {
+  const shop = shopInfo(ctx)
   const items = (order.items || []).map((item) => {
     const qty = Math.max(1, Number(item.qty) || 1)
     return `<div class="name">${esc(qty)} x ${esc(item.name)}</div>`
   }).join('')
-  return shell('Kitchen', items || '<div class="name">No items</div>')
+  return shell('Kitchen', `
+    <div class="center">
+      ${logoHtml(shop.logo)}
+      <div class="shop-name">${esc(shop.name)}</div>
+    </div>
+    ${items || '<div class="name">No items</div>'}
+  `)
 }
 
 function attachDealLines(order, ctx) {
@@ -358,7 +399,8 @@ function buildSalesReportHtml(report) {
     * { box-sizing: border-box; }
     body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; }
     .sheet { width: 720px; max-width: 100%; margin: 0 auto; padding: 28px 32px 40px; }
-    h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: 0.04em; }
+    h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: 0.04em; text-align: center; }
+    .logo { display: block; height: 72px; width: auto; max-width: 180px; object-fit: contain; margin: 0 auto 12px; }
     .meta, .grid, .items { width: 100%; border-collapse: collapse; }
     .meta td { padding: 3px 0; font-size: 13px; }
     .meta td:first-child { width: 120px; color: #444; }
@@ -378,6 +420,7 @@ function buildSalesReportHtml(report) {
 </head>
 <body>
   <div class="sheet">
+    ${report.logoUrl ? `<img class="logo" src="${esc(report.logoUrl)}" alt="" />` : ''}
     <h1>SALES REPORT</h1>
     <table class="meta">
       <tr><td>Cashier</td><td>${esc(report.cashier || 'Cashier')}</td></tr>
@@ -432,11 +475,7 @@ function buildSalesReportHtml(report) {
       </table>
     ` : '<p class="empty">No items sold.</p>'}
   </div>
-  <script>
-    function goPrint() { try { window.focus(); window.print(); } catch (e) {} }
-    if (document.readyState === 'complete') setTimeout(goPrint, 250);
-    else window.addEventListener('load', function () { setTimeout(goPrint, 250); });
-  </script>
+  ${PRINT_SCRIPT}
 </body>
 </html>`
 }

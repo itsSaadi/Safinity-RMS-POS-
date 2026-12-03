@@ -32,32 +32,54 @@ const statusTone = {
     header: 'bg-[#ffedd5] text-[#9a3412]',
     footer: 'bg-[#fff7ed]',
     select: 'border-[#fdba74] bg-[#ffedd5] text-[#9a3412]',
+    dot: 'bg-[#f59e0b]',
   },
   preparing: {
     header: 'bg-[#fef3c7] text-[#92400e]',
     footer: 'bg-[#fffbeb]',
     select: 'border-[#fcd34d] bg-[#fde68a] text-[#92400e]',
+    dot: 'bg-[#f59e0b]',
   },
   ready: {
     header: 'bg-[#dcfce7] text-[#166534]',
     footer: 'bg-[#f0fdf4]',
     select: 'border-[#86efac] bg-[#bbf7d0] text-[#166534]',
+    dot: 'bg-[#16a34a]',
   },
   dispatched: {
     header: 'bg-[#e7e5e4] text-[#44403c]',
     footer: 'bg-[#f5f5f4]',
     select: 'border-[#d6d3d1] bg-[#e7e5e4] text-[#44403c]',
+    dot: 'bg-[#a8a29e]',
   },
   received: {
     header: 'bg-[#ffedd5] text-[#9a3412]',
     footer: 'bg-[#fff7ed]',
     select: 'border-[#fdba74] bg-[#ffedd5] text-[#9a3412]',
+    dot: 'bg-[#f59e0b]',
   },
   cancelled: {
     header: 'bg-[#fee2e2] text-[#991b1b]',
     footer: 'bg-[#fef2f2]',
     select: 'border-[#fca5a5] bg-[#fecaca] text-[#991b1b]',
+    dot: 'bg-[#ef4444]',
   },
+}
+
+function FilterRule() {
+  return <span className="mx-2 h-7 w-1 shrink-0 rounded-full bg-[#64748b]" aria-hidden="true" />
+}
+
+function FilterChip({ active, onClick, children }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`inline-flex h-7 shrink-0 items-center rounded-full px-2.5 text-[10px] font-bold uppercase leading-none tracking-wide ${active ? 'bg-[#0f172a] text-white' : 'border border-[#e2e8f0] bg-white text-[#334155]'}`}
+    >
+      {children}
+    </button>
+  )
 }
 
 function toneFor(status) {
@@ -182,61 +204,82 @@ export default function OrdersPage({ source = 'today' }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden px-4 py-4 md:px-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          {/* <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-orange-500">{readOnly ? 'Browse only' : 'Live service'}</p> */}
-          {/* <h1 className="font-display text-2xl leading-none">{readOnly ? 'Order history' : 'Today’s orders'}</h1> */}
-          {(ordersLoading || rangeLoading) && <p className="mt-1 text-xs font-bold text-muted">Syncing…</p>}
+      <div className="flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#94a3b8]" />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Order number, guest, waiter, table, or item" className="h-10 w-full rounded-full border border-[#e2e8f0] bg-white pl-9 pr-3 text-sm font-semibold text-[#0f172a] outline-none" />
         </div>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={() => loadOrders(undefined, undefined, { force: true }).catch(() => {})} className="h-10 rounded-full bg-surface px-4 text-sm font-bold shadow-card">
-            Refresh
+        {(ordersLoading || rangeLoading) && <span className="shrink-0 text-[11px] font-bold text-[#94a3b8]">Syncing…</span>}
+        <button type="button" onClick={() => loadOrders(undefined, undefined, { force: true }).catch(() => {})} className="h-10 shrink-0 rounded-full border border-[#e2e8f0] bg-white px-4 text-sm font-bold text-[#0f172a]">
+          Refresh
+        </button>
+        <div className="flex h-10 shrink-0 items-center rounded-full border border-[#e2e8f0] bg-white p-1">
+          <button type="button" aria-label="Cards" onClick={() => setMode('cards')} className={`grid h-8 w-8 place-items-center rounded-full ${mode === 'cards' ? 'bg-[#0f172a] text-white' : 'text-[#64748b]'}`}>
+            <LayoutGrid size={15} />
           </button>
-          <div className="flex rounded-full bg-surface p-1 shadow-card">
-            <button type="button" onClick={() => setMode('cards')} className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm font-bold ${mode === 'cards' ? 'bg-ink text-white' : ''}`}><LayoutGrid size={15} /> Cards</button>
-            <button type="button" onClick={() => setMode('table')} className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm font-bold ${mode === 'table' ? 'bg-ink text-white' : ''}`}><Rows3 size={15} /> Table</button>
-          </div>
+          <button type="button" aria-label="Table" onClick={() => setMode('table')} className={`grid h-8 w-8 place-items-center rounded-full ${mode === 'table' ? 'bg-[#0f172a] text-white' : 'text-[#64748b]'}`}>
+            <Rows3 size={15} />
+          </button>
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] flex-1">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Ticket, guest, waiter, table, or item" className="h-11 w-full rounded-full border border-line bg-surface pl-10 pr-3 text-sm font-semibold outline-none" />
-        </div>
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
         {readOnly && (
-          <div className="flex items-center gap-1.5">
-            <label className="flex items-center gap-1.5 text-xs font-semibold text-muted">
-              From
-              <input type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} className="h-11 rounded-full border border-line bg-surface px-3 text-sm font-semibold text-ink" />
-            </label>
-            <label className="flex items-center gap-1.5 text-xs font-semibold text-muted">
-              To
-              <input type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} className="h-11 rounded-full border border-line bg-surface px-3 text-sm font-semibold text-ink" />
-            </label>
-            {(from || to) && (
-              <button type="button" onClick={() => { setFrom(''); setTo('') }} className="h-11 rounded-full px-3 text-sm font-bold text-[#1e293b]">
-                Clear
-              </button>
-            )}
-          </div>
+          <>
+            <div className="flex h-7 items-center gap-1.5">
+              <input type="date" aria-label="From" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} className="h-7 rounded-full border border-[#e2e8f0] bg-white px-2.5 text-[11px] font-bold text-[#334155]" />
+              <input type="date" aria-label="To" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} className="h-7 rounded-full border border-[#e2e8f0] bg-white px-2.5 text-[11px] font-bold text-[#334155]" />
+              {(from || to) && (
+                <button type="button" onClick={() => { setFrom(''); setTo('') }} className="h-7 rounded-full px-2 text-[10px] font-bold uppercase tracking-wide text-[#64748b]">
+                  Clear
+                </button>
+              )}
+            </div>
+            <FilterRule />
+          </>
         )}
-        <select value={type} onChange={(event) => setType(event.target.value)} className="h-11 rounded-full border border-line bg-surface px-3 text-sm font-semibold">
-          <option value="all">All types</option>
-          {orderTypes.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
-        </select>
-        <select value={payment} onChange={(event) => setPayment(event.target.value)} className="h-11 rounded-full border border-line bg-surface px-3 text-sm font-semibold">
-          {payments.map((item) => <option key={item} value={item}>{item === 'all' ? 'All payments' : item}</option>)}
-        </select>
-        <select value={prep} onChange={(event) => setPrep(event.target.value)} className="h-11 rounded-full border border-line bg-surface px-3 text-sm font-semibold">
-          {preps.map((item) => <option key={item} value={item}>{item === 'all' ? 'All statuses' : prepLabel(item)}</option>)}
-        </select>
+        <div className="flex h-7 items-center gap-1">
+          <FilterChip active={type === 'all'} onClick={() => setType('all')}>All</FilterChip>
+          {orderTypes.map((item) => (
+            <FilterChip
+              key={item.code}
+              active={type === item.code}
+              onClick={() => setType(type === item.code ? 'all' : item.code)}
+            >
+              {item.label}
+            </FilterChip>
+          ))}
+        </div>
+        <FilterRule />
+        <div className="flex h-7 items-center gap-1">
+          {payments.map((item) => (
+            <FilterChip
+              key={item}
+              active={payment === item}
+              onClick={() => setPayment(payment === item && item !== 'all' ? 'all' : item)}
+            >
+              {item === 'all' ? 'All' : item}
+            </FilterChip>
+          ))}
+        </div>
+        <FilterRule />
+        <div className="flex h-7 items-center gap-1">
+          {preps.map((item) => (
+            <FilterChip
+              key={item}
+              active={prep === item}
+              onClick={() => setPrep(prep === item && item !== 'all' ? 'all' : item)}
+            >
+              {item === 'all' ? 'All' : prepLabel(item)}
+            </FilterChip>
+          ))}
+        </div>
       </div>
 
       <div className="mt-4 min-h-0 flex-1 overflow-y-auto pb-20">
         {filtered.length === 0 && (
           <div className="rounded-[28px] bg-surface px-6 py-16 text-center">
-            <p className="font-display text-3xl">No tickets here</p>
+            <p className="font-display text-3xl">No orders here</p>
             <p className="text-sm text-muted">{rangeError || (readOnly ? 'Try a different date range.' : 'Change the filters or take a new order.')}</p>
           </div>
         )}
@@ -262,10 +305,7 @@ export default function OrdersPage({ source = 'today' }) {
             <table className="data-grid min-w-[980px]">
               <thead className="text-[11px] uppercase tracking-wide text-muted">
                 <tr>
-                  {(readOnly
-                    ? ['Ticket', 'Items', 'Guest', 'Waiter', 'Time', 'Type', 'Amount', 'Payment', 'Prep']
-                    : ['Ticket', 'Items', 'Guest', 'Waiter', 'Time', 'Type', 'Amount', 'Payment', 'Prep', 'Actions']
-                  ).map((head) => (
+                  {['Order number', 'Items', 'Guest', 'Table', 'Waiter', 'Time', 'Type', 'Amount', 'Payment', 'Prep', 'Actions'].map((head) => (
                     <th key={head} className="px-4 py-3 font-bold">{head}</th>
                   ))}
                 </tr>
@@ -281,16 +321,19 @@ export default function OrdersPage({ source = 'today' }) {
                           {orderLabel(order)}
                         </button>
                       </td>
-                      <td className="max-w-[220px] px-4 py-3 text-muted">{itemsLabel(order)}</td>
-                      <td className="px-4 py-3">{order.customer || 'Walk-in'}</td>
-                      <td className="px-4 py-3">{order.waiter || '—'}</td>
+                      <td className="max-w-[220px] px-4 py-3 text-muted">{(order.items || []).length ? itemsLabel(order) : 'N/A'}</td>
+                      <td className="px-4 py-3">{order.customer || <span className="text-muted">N/A</span>}</td>
+                      <td className="px-4 py-3">{order.table ? <span className="inline-flex items-center gap-1.5 font-extrabold"><TableMark />{order.table}</span> : <span className="text-muted">N/A</span>}</td>
+                      <td className="px-4 py-3">{order.waiter ? <span className="font-extrabold">{order.waiter}</span> : <span className="text-muted">N/A</span>}</td>
                       <td className="px-4 py-3">{formatTime(order.createdAt)}</td>
                       <td className="px-4 py-3">{typeLabel(order.type)}</td>
                       <td className="px-4 py-3 font-bold">{pkr(order.amount)}</td>
                       <td className="px-4 py-3"><Badge tone={order.paymentStatus}>{order.paymentStatus}</Badge></td>
                       <td className="px-4 py-3"><Badge tone={order.prepStatus}>{prepLabel(order.prepStatus)}</Badge></td>
-                      {!readOnly && (
-                        <td className="px-4 py-3">
+                      <td className="px-4 py-3">
+                        {readOnly ? (
+                          <PrintInvoiceMenu order={order} buttonClassName="grid h-9 w-9 place-items-center rounded-xl bg-[#e0f2fe] text-[#0369a1]" />
+                        ) : (
                           <div className="flex flex-wrap items-center gap-1.5">
                             {order.prepStatus !== 'cancelled' && (
                               <select
@@ -315,8 +358,8 @@ export default function OrdersPage({ source = 'today' }) {
                               </button>
                             )}
                           </div>
-                        </td>
-                      )}
+                        )}
+                      </td>
                     </tr>
                   )
                 })}
@@ -349,21 +392,31 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, canEdit }
       layout
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      className="flex h-[248px] flex-col overflow-hidden rounded-2xl bg-surface text-left shadow-card"
+      className="flex h-[200px] flex-col overflow-hidden rounded-2xl bg-surface text-left shadow-card"
     >
-      <button type="button" onClick={onOpen} className={`w-full shrink-0 px-3 py-2.5 text-left ${tone.header}`}>
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="truncate text-base font-extrabold leading-none">{orderLabel(order)}</p>
-            <p className="mt-1 truncate text-sm font-semibold opacity-80">{order.customer || 'Walk-in'}</p>
-            {order.waiter ? <p className="mt-0.5 truncate text-xs font-semibold opacity-75">{order.waiter}</p> : null}
-          </div>
-          <p className="shrink-0 text-sm font-extrabold">{pkr(order.amount)}</p>
+      <button type="button" onClick={onOpen} className={`w-full shrink-0 px-3 py-2 text-left ${tone.header}`}>
+        <div className="flex items-center justify-between gap-3">
+          <p className="min-w-0 truncate text-sm font-extrabold leading-none">{orderLabel(order)}</p>
+          <p className="shrink-0 text-sm font-extrabold leading-none">{pkr(order.amount)}</p>
         </div>
-        <div className="mt-2 flex flex-wrap gap-1">
-          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${order.paymentStatus === 'paid' ? 'bg-[#16a34a] text-white' : 'bg-white/70'}`}>{order.paymentStatus}</span>
-          <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{prepLabel(order.prepStatus)}</span>
-          <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{typeLabel(order.type)}</span>
+        <div className="mt-1.5 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap gap-1">
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${order.paymentStatus === 'paid' ? 'bg-[#16a34a] text-white' : 'bg-white/70'}`}>{order.paymentStatus}</span>
+            {readOnly ? <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{prepLabel(order.prepStatus)}</span> : null}
+            <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{typeLabel(order.type)}</span>
+            {order.source ? <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{order.source}</span> : null}
+          </div>
+          {(order.table || order.waiter) && (
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-extrabold leading-none">
+              {order.table ? (
+                <>
+                  <TableMark />
+                  <span>{order.table}</span>
+                </>
+              ) : null}
+              {order.waiter ? <span>{order.waiter}</span> : null}
+            </span>
+          )}
         </div>
       </button>
 
@@ -385,43 +438,56 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, canEdit }
         </ul>
       </div>
       <p className="shrink-0 truncate px-3 pb-2 text-[11px] text-muted">
-        {formatTime(order.createdAt)} · {order.table || order.externalRef || 'Counter'}
+        {formatTime(order.createdAt)}{order.externalRef ? ` · ${order.externalRef}` : ''}
         {(order.offline || order.pendingSync) ? ' · waiting to send' : ''}
         {order.syncError ? ` · ${order.syncError}` : ''}
-        {order.balance > 0 ? ` · due ${pkr(order.balance)}` : ''}
       </p>
 
-      {!readOnly && order.prepStatus !== 'cancelled' && (
-        <div className={`flex items-center justify-between gap-2 px-2 py-2 ${tone.footer}`}>
+      {readOnly ? (
+        <div className="flex items-center justify-end border-t border-[#e8eef6] bg-white px-2 py-1.5">
+          <PrintInvoiceMenu order={order} buttonClassName="grid h-8 w-8 place-items-center rounded-full border border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1]" />
+        </div>
+      ) : order.prepStatus !== 'cancelled' && (
+        <div className="flex items-center justify-between gap-2 border-t border-[#e8eef6] bg-white px-2 py-1.5">
           <label className="relative inline-flex min-w-0 flex-1">
+            <span className={`pointer-events-none absolute left-2.5 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full ${tone.dot}`} />
             <select
               value={flowStatus(order.prepStatus)}
               onChange={(event) => onStatus(event.target.value)}
-              className={`h-10 w-full appearance-none rounded-xl border pl-3 pr-8 text-xs font-bold shadow-sm outline-none ${tone.select}`}
+              className="h-8 w-full appearance-none rounded-full border border-[#e2e8f0] bg-white pl-6 pr-7 text-xs font-semibold text-[#0f172a] outline-none"
               aria-label="Change status"
             >
               {statusOptions.map((item) => (
                 <option key={item.id} value={item.id}>{item.label}</option>
               ))}
             </select>
-            <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 opacity-70" />
+            <ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[#64748b]" />
           </label>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1">
             {canPay && (
-              <button type="button" aria-label="Take payment" onClick={onPay} className="grid h-10 w-10 place-items-center rounded-xl bg-[#16a34a] text-white shadow-sm">
-                <CreditCard size={16} />
+              <button type="button" aria-label="Take payment" onClick={onPay} className="grid h-8 w-8 place-items-center rounded-full border border-[#bbf7d0] bg-[#f0fdf4] text-[#15803d]">
+                <CreditCard size={14} />
               </button>
             )}
-            <PrintInvoiceMenu order={order} buttonClassName="grid h-10 w-10 place-items-center rounded-xl bg-[#e0f2fe] text-[#0369a1] shadow-sm" />
+            <PrintInvoiceMenu order={order} buttonClassName="grid h-8 w-8 place-items-center rounded-full border border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1]" />
             {canEdit && (
-              <button type="button" aria-label="Edit order" onClick={onEdit} className="grid h-10 w-10 place-items-center rounded-xl bg-[#fff4d6] text-[#b45309] shadow-sm">
-                <Pencil size={16} />
+              <button type="button" aria-label="Edit order" onClick={onEdit} className="grid h-8 w-8 place-items-center rounded-full border border-[#fde68a] bg-[#fffbeb] text-[#b45309]">
+                <Pencil size={14} />
               </button>
             )}
           </div>
         </div>
       )}
     </motion.article>
+  )
+}
+
+function TableMark() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0">
+      <rect x="1.2" y="4.2" width="13.6" height="3.2" rx="1" fill="currentColor" />
+      <path d="M3.2 7.4v5.2M12.8 7.4v5.2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
   )
 }
 

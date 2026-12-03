@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { MotionConfig } from 'framer-motion'
+import { AlertCircle } from 'lucide-react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { restaurant } from './data/catalog'
 import { PosProvider, usePos } from './context/PosContext'
@@ -17,8 +19,63 @@ import CollectPayment from './components/orders/CollectPayment'
 import BootLoader from './components/ui/BootLoader'
 import PasswordField from './components/ui/PasswordField'
 
+function DeskNotice({ message }) {
+  const [seen, setSeen] = useState('')
+
+  useEffect(() => {
+    if (!message) setSeen('')
+  }, [message])
+
+  useEffect(() => {
+    if (!message || seen === message) return undefined
+    const onKey = (event) => {
+      if (event.key === 'Escape') setSeen(message)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [message, seen])
+
+  if (!message || seen === message) return null
+  const close = () => setSeen(message)
+  const saved = /not reachable|saved data|cached/i.test(message)
+
+  return createPortal(
+    <div className="fixed inset-0 z-[90] grid place-items-center bg-[#0f172a]/35 p-4" onClick={close}>
+      <div
+        role="alertdialog"
+        aria-labelledby="desk-notice-title"
+        aria-describedby="desk-notice-body"
+        onClick={(event) => event.stopPropagation()}
+        className="w-full max-w-sm rounded-3xl border border-[#e2e8f0] bg-white p-5 text-[#0f172a] shadow-[0_24px_50px_-20px_rgba(15,23,42,0.45)]"
+      >
+        <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[#fff1f2] text-[#be123c]">
+          <AlertCircle size={22} />
+        </span>
+        <h2 id="desk-notice-title" className="mt-3 text-lg font-semibold">
+          {saved ? 'Working from saved data' : 'Notice'}
+        </h2>
+        <p id="desk-notice-body" className="mt-1 text-sm leading-relaxed text-[#64748b]">{message}</p>
+        <button type="button" onClick={close} className="mt-5 h-11 w-full rounded-2xl bg-[#0f172a] text-sm font-semibold text-white">
+          Continue
+        </button>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+function Permit({ permission, children }) {
+  const { can } = usePos()
+  if (!can(permission)) return <Navigate to="/" replace />
+  return children
+}
+
 function ShiftGate() {
-  const { user, booting, signIn, deskError, branches, branchId, selectBranch, can } = usePos()
+  const { user, booting, signIn, deskError, branches, branchId, branchLabel, selectBranch, can } = usePos()
+
+  useEffect(() => {
+    document.title = branchLabel ? `${branchLabel} · Safinity RMS` : 'Safinity RMS'
+  }, [branchLabel])
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -43,11 +100,7 @@ function ShiftGate() {
   if (user) {
     return (
       <>
-        {deskError && (
-          <div className="fixed inset-x-0 top-0 z-[90] bg-red-600 px-4 py-2 text-center text-sm font-semibold text-white">
-            {deskError}
-          </div>
-        )}
+        <DeskNotice message={deskError} />
         {branches.length > 1 && can('branch:read') && (
           <div className="fixed bottom-20 right-4 z-[60] lg:bottom-4">
             <select
@@ -64,13 +117,13 @@ function ShiftGate() {
         <Routes>
           <Route element={<AppShell />}>
             <Route index element={<CounterPage />} />
-            <Route path="orders" element={<OrdersPage />} />
-            <Route path="kitchen" element={<KitchenPage />} />
+            <Route path="orders" element={<Permit permission="order:read"><OrdersPage /></Permit>} />
+            <Route path="kitchen" element={<Permit permission="kitchen:read"><KitchenPage /></Permit>} />
             <Route path="more" element={<MorePage />} />
-            <Route path="history" element={<OrdersPage source="history" />} />
-            <Route path="riders" element={<RidersPage />} />
-            <Route path="stats" element={<StatsPage />} />
-            <Route path="expenses" element={<ExpensesPage />} />
+            <Route path="history" element={<Permit permission="order:read"><OrdersPage source="history" /></Permit>} />
+            <Route path="riders" element={<Permit permission="rider:read"><RidersPage /></Permit>} />
+            <Route path="stats" element={<Permit permission="report:read"><StatsPage /></Permit>} />
+            <Route path="expenses" element={<Permit permission="expense:read"><ExpensesPage /></Permit>} />
             <Route path="cash" element={<CashPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

@@ -19,7 +19,7 @@ export default function BootLoader({ label = 'Getting the kitchen ready…' }) {
           <span className="boot-loader__steam boot-loader__steam--b absolute left-1/2 top-1 h-4 w-1 -translate-x-1/2 rounded-full bg-orange-300/60" />
           <span className="boot-loader__steam boot-loader__steam--c absolute right-[34%] top-2 h-3 w-1 rounded-full bg-orange-300/70" />
         </div>
-        <p className="mt-5 text-[11px] font-bold uppercase tracking-[0.18em] text-orange-500">Orra POS</p>
+        <p className="mt-5 text-[11px] font-bold uppercase tracking-[0.18em] text-orange-500">Safinity RMS</p>
         <p className="mt-2 text-sm font-semibold text-muted">{label}</p>
       </div>
       <style>{`

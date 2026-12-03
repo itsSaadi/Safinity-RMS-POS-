@@ -4,7 +4,6 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { usePos } from '../../context/PosContext'
 import { formatTime, lineMeta, orderLabel, pkr, prepLabel, typeLabel } from '../../utils/format'
-import Badge from '../ui/Badge'
 import DealLines from '../ui/DealLines'
 import PrintInvoiceMenu from './PrintInvoiceMenu'
 
@@ -37,54 +36,53 @@ export default function OrderDrawer({ order, onClose, readOnly = false }) {
         initial={{ x: 40, opacity: 0 }}
         animate={{ x: 0, opacity: 1 }}
         exit={{ x: 40, opacity: 0 }}
-        className="absolute inset-y-0 right-0 flex w-[min(100%,440px)] flex-col bg-surface shadow-dock"
+        className="absolute inset-y-0 right-0 flex w-[min(100%,360px)] flex-col bg-white shadow-dock"
       >
-        <div className="flex items-start justify-between p-5">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted">{typeLabel(order.type)} · {order.source}</p>
-            <h2 className="font-display text-2xl">{orderLabel(order)}</h2>
-            <p className="font-semibold">{order.customer || 'Walk-in'}</p>
+        <div className="flex items-start justify-between gap-3 border-b border-[#e8eef6] px-3.5 py-2.5">
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#64748b]">{typeLabel(order.type)} · {order.source}</p>
+            <h2 className="truncate text-base font-extrabold leading-tight text-[#0f172a]">{orderLabel(order)}</h2>
           </div>
-          <button type="button" aria-label="Close" onClick={onClose} className="grid h-11 w-11 place-items-center rounded-full bg-soft"><X /></button>
+          <button type="button" aria-label="Close" onClick={onClose} className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[#e2e8f0] text-[#475569]"><X size={15} /></button>
         </div>
-        <div className="flex gap-2 px-5">
-          <Badge tone={order.prepStatus}>{prepLabel(order.prepStatus)}</Badge>
-          <Badge tone={order.paymentStatus}>{order.paymentStatus}</Badge>
+        <div className="flex flex-wrap gap-1 px-3.5 pt-2">
+          <span className="rounded-full bg-[#f1f5f9] px-2 py-0.5 text-[10px] font-bold uppercase text-[#475569]">{prepLabel(order.prepStatus)}</span>
+          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${order.paymentStatus === 'paid' ? 'bg-[#16a34a] text-white' : 'bg-[#fff7ed] text-[#c2410c]'}`}>{order.paymentStatus}</span>
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-2 px-5 text-sm">
+        <div className="mt-2 grid grid-cols-2 gap-1.5 px-3.5">
           <Meta label="Time" value={formatTime(order.createdAt)} />
-          <Meta label="Table" value={order.table || '—'} />
-          <Meta label="Waiter" value={order.waiter || '—'} />
-          <Meta label="Rider" value={order.rider || '—'} />
+          {order.table && <Meta label="Table" value={order.table} strong />}
+          {order.waiter && <Meta label="Waiter" value={order.waiter} strong />}
+          {order.rider && <Meta label="Rider" value={order.rider} />}
           {order.address && <Meta label="Address" value={order.address} />}
           {order.externalRef && <Meta label="Platform ref" value={order.externalRef} />}
         </div>
-        <div className="mt-4 min-h-0 flex-1 space-y-3 overflow-y-auto px-5">
+        <div className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto px-3.5 pb-2">
           {order.items.map((item) => (
-            <div key={item.id} className="rounded-2xl bg-soft px-3 py-3">
-              <div className="flex justify-between font-bold">
-                <span>{item.qty} × {item.name}</span>
-                <span>{pkr(item.unitPrice * item.qty)}</span>
+            <div key={item.id} className="rounded-xl bg-[#f8fafc] px-2.5 py-1.5">
+              <div className="flex items-baseline justify-between gap-2 text-sm font-bold leading-tight text-[#0f172a]">
+                <span className="min-w-0 truncate">{item.qty} × {item.name}</span>
+                <span className="shrink-0 text-xs">{pkr(item.unitPrice * item.qty)}</span>
               </div>
-              {lineMeta(item) && <p className="text-xs text-muted">{lineMeta(item)}</p>}
-              <DealLines source={productById(item.productId) || item} className="mt-1 space-y-0.5 text-xs text-muted" />
-              {item.instructions && <p className="text-xs italic text-orange-600">“{item.instructions}”</p>}
-              {item.station && <p className="mt-1 text-[11px] font-bold uppercase tracking-wide text-muted">{item.station}</p>}
+              {lineMeta(item) && <p className="mt-0.5 text-[11px] leading-4 text-[#64748b]">{lineMeta(item)}</p>}
+              <DealLines source={productById(item.productId) || item} className="mt-0.5 space-y-0 text-[11px] leading-4 text-[#64748b]" />
+              {item.instructions && <p className="text-[11px] italic text-[#b45309]">“{item.instructions}”</p>}
+              {item.station && <p className="text-[10px] font-bold uppercase tracking-wide text-[#94a3b8]">{item.station}</p>}
             </div>
           ))}
         </div>
-        <div className="space-y-2 border-t border-line p-5">
-          <div className="flex items-end justify-between">
-            <span className="text-sm text-muted">Total</span>
-            <span className="font-display text-2xl leading-none">{pkr(order.amount)}</span>
+        <div className="space-y-2 border-t border-[#e8eef6] px-3.5 py-2.5">
+          <div className="flex items-baseline justify-between">
+            <span className="text-xs text-[#64748b]">Total</span>
+            <span className="text-lg font-extrabold leading-none text-[#0f172a]">{pkr(order.amount)}</span>
           </div>
-          {order.balance > 0 && <p className="text-sm font-bold text-orange-500">Balance {pkr(order.balance)}</p>}
-          <div className="grid grid-cols-2 gap-2">
+          {order.balance > 0 && <p className="text-xs font-bold text-[#b45309]">Balance {pkr(order.balance)}</p>}
+          <div className="grid grid-cols-2 gap-1.5">
             <PrintInvoiceMenu
               order={order}
               label="Print"
               className="w-full"
-              buttonClassName="inline-flex h-12 w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-soft text-sm font-bold"
+              buttonClassName="inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#bae6fd] bg-[#f0f9ff] text-xs font-bold text-[#0369a1]"
             />
             {!readOnly && showEdit && (
               <button
@@ -95,9 +93,9 @@ export default function OrderDrawer({ order, onClose, readOnly = false }) {
                     navigate('/')
                   }
                 }}
-                className="inline-flex h-12 w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-[#fff4d6] px-3 text-sm font-bold text-[#b45309]"
+                className="inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#fde68a] bg-[#fffbeb] px-2 text-xs font-bold text-[#b45309]"
               >
-                <Pencil size={16} className="shrink-0" />
+                <Pencil size={13} className="shrink-0" />
                 Edit order
               </button>
             )}
@@ -109,7 +107,7 @@ export default function OrderDrawer({ order, onClose, readOnly = false }) {
                   onClose()
                   navigate('/')
                 }}
-                className="inline-flex h-12 w-full items-center justify-center whitespace-nowrap rounded-2xl bg-[#16a34a] px-3 text-sm font-bold text-white"
+                className="inline-flex h-9 w-full items-center justify-center whitespace-nowrap rounded-xl bg-[#16a34a] px-2 text-xs font-bold text-white"
               >
                 Take payment
               </button>
@@ -119,7 +117,7 @@ export default function OrderDrawer({ order, onClose, readOnly = false }) {
                 type="button"
                 disabled={busy}
                 onClick={onCancel}
-                className="col-span-2 inline-flex h-12 w-full items-center justify-center rounded-2xl bg-red-500/10 text-sm font-bold text-red-600 disabled:opacity-60"
+                className="col-span-2 inline-flex h-9 w-full items-center justify-center rounded-xl bg-[#fef2f2] text-xs font-bold text-[#dc2626] disabled:opacity-60"
               >
                 Cancel order
               </button>
@@ -131,11 +129,11 @@ export default function OrderDrawer({ order, onClose, readOnly = false }) {
   )
 }
 
-function Meta({ label, value }) {
+function Meta({ label, value, strong = false }) {
   return (
-    <div className="rounded-2xl bg-soft px-3 py-2">
-      <p className="text-[10px] font-bold uppercase tracking-wide text-muted">{label}</p>
-      <p className="font-semibold">{value}</p>
+    <div className="rounded-xl bg-[#f8fafc] px-2.5 py-1.5">
+      <p className="text-[9px] font-bold uppercase tracking-wide text-[#94a3b8]">{label}</p>
+      <p className={`text-xs leading-4 text-[#0f172a] ${strong ? 'font-extrabold' : 'font-semibold'}`}>{value}</p>
     </div>
   )
 }

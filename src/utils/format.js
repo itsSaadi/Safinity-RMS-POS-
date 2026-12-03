@@ -62,6 +62,18 @@ export function greeting(date = new Date()) {
   return 'Good evening'
 }
 
+/** A branch wall-clock such as "13:43" becomes "1:43 PM". */
+export function formatWallClock(value) {
+  const match = String(value || '').trim().match(/^(\d{1,2}):(\d{2})$/)
+  if (!match) return ''
+  let hour = Number(match[1])
+  const minute = match[2]
+  if (!Number.isFinite(hour) || hour > 23) return ''
+  const suffix = hour >= 12 ? 'PM' : 'AM'
+  hour = hour % 12 || 12
+  return `${hour}:${minute} ${suffix}`
+}
+
 export function formatClock(date) {
   const stamp = asDate(date)
   if (!stamp) return ''
@@ -142,7 +154,7 @@ export function dealContents(source) {
   }).filter(Boolean)
 }
 
-/** Human ticket label — never a Mongo ObjectId / UUID. */
+/** Human order label — never a Mongo ObjectId / UUID. */
 export function orderLabel(order) {
   const number = String(order?.orderNumber || '').trim()
   if (number && !/^[a-f\d]{24}$/i.test(number) && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(number)) {
@@ -150,9 +162,9 @@ export function orderLabel(order) {
   }
   if (order?.createdAt) {
     const parts = zonedParts(order.createdAt)
-    if (parts) return `Ticket ${parts.hour}${parts.minute}`
+    if (parts) return `Order ${parts.hour}${parts.minute}`
   }
-  return 'Ticket'
+  return 'Order'
 }
 
 export function itemsLabel(order, limit = 3) {

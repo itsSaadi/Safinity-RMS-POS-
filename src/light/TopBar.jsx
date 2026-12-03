@@ -2,11 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, Bell, ChefHat, ClipboardList, LayoutGrid, LogOut, Maximize2, Minimize2, Plus, RefreshCw } from 'lucide-react'
 import { employee, restaurant } from '../data/catalog'
+import BranchHours from '../components/BranchHours'
+import BranchLogo from '../components/BranchLogo'
+import LogoutButton from '../components/LogoutButton'
 import OfflineToggle from '../components/OfflineToggle'
 import { usePos } from '../context/PosContext'
 
 export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onBell }) {
-  const { user, refreshDesk, refreshing, signOut, branchLabel } = usePos()
+  const { user, refreshDesk, refreshing, signOut, branchLabel, can } = usePos()
   const [full, setFull] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [menuPos, setMenuPos] = useState(null)
@@ -74,6 +77,7 @@ export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onB
   return (
     <header className="relative z-40 flex shrink-0 items-center justify-between gap-3 px-3 py-3">
       <div className="flex items-center gap-2">
+        <BranchLogo size={48} className="rounded-2xl border border-[#d9e4f5] p-1" />
         <button type="button" aria-label="Back" onClick={onBack} className="grid h-12 w-12 place-items-center rounded-full border border-[var(--pos-border)] bg-white/80 text-[var(--pos-text)] active:bg-white">
           <ArrowLeft size={18} />
         </button>
@@ -81,6 +85,7 @@ export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onB
           <Plus size={16} />
           New Order
         </button>
+        <BranchHours />
       </div>
       <div className="flex min-w-0 items-center justify-end gap-2">
         <div className="flex items-center gap-2 overflow-x-auto">
@@ -95,10 +100,11 @@ export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onB
           <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
           Refresh
         </button>
-        <Pill icon={ClipboardList} label="Today Orders" onClick={onOrders} />
-        <Pill icon={ChefHat} label="Kitchen" onClick={onKitchen} />
+        {can('order:read') && <Pill icon={ClipboardList} label="Today Orders" onClick={onOrders} />}
+        {can('kitchen:read') && <Pill icon={ChefHat} label="Kitchen" onClick={onKitchen} />}
         <Pill icon={LayoutGrid} label="More" onClick={onMore} />
         </div>
+        <LogoutButton />
         <div ref={profileRef} className="relative shrink-0">
           <button
             type="button"
@@ -124,11 +130,13 @@ export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onB
             <div className="p-4">
               <p className="font-display text-2xl leading-none">{person}</p>
               <p className="mt-1 text-sm text-[#64748b]">{role} · {restaurant.counter}</p>
-              <div className="mt-4 rounded-2xl bg-[#eef3fb] px-4 py-3 text-sm">
-                <p className="text-[#64748b]">{branchLabel || restaurant.branch}{restaurant.city ? `, ${restaurant.city}` : ''}</p>
+              <div className="mt-4 flex items-center gap-3 rounded-2xl bg-[#eef3fb] px-4 py-3 text-sm">
+                <BranchLogo size={40} className="rounded-xl" />
+                <p className="text-[#64748b]">{branchLabel || 'Safinity RMS'}</p>
                 {user?.email && <p className="mt-1 truncate text-[#64748b]">{user.email}</p>}
                 {user?.phone && <p className="mt-0.5 text-[#64748b]">{user.phone}</p>}
               </div>
+              <BranchHours variant="card" className="mt-3" />
               <button
                 type="button"
                 onClick={async () => {

@@ -12,6 +12,7 @@ import {
   objectIdOrNull,
   clearStoredDesk,
   createCustomer,
+  updateCustomer,
   createOrder,
   fetchBranches,
   fetchCatalog,
@@ -60,6 +61,7 @@ import {
 import { PAYMENT_METHODS as FALLBACK_PAYMENT_METHODS } from '../data/catalog'
 import { isLocalOrderId, isNetworkError, overlayOrderPatches, pendingForBranch, readManualOffline, readOfflineQueue, readOrderPatches, writeManualOffline, writeOfflineQueue, writeOrderPatches } from '../offlineQueue'
 import { hydrateChoiceMap, lineGroups } from '../utils/choices'
+import { closedCartMessage, readBranchGate } from '../utils/branchHours'
 import { orderLabel, uid } from '../utils/format'
 import { itemSignature } from '../utils/printInvoice'
 
@@ -545,7 +547,7 @@ export function PosProvider({ children }) {
       setHistory([])
       return
     }
-    if (!can(person, 'order:read') && person.role !== 'SUPER_ADMIN') {
+    if (!can(person, 'order:read') && !can(person, 'kitchen:read')) {
       setOrders([])
       setHistory([])
       return
@@ -619,12 +621,12 @@ export function PosProvider({ children }) {
     const payload = await fetchCustomers({ restaurantId: user.restaurantId, search })
     const rows = Array.isArray(payload) ? payload : payload?.items || payload?.data || payload?.results || []
     return rows.map((row) => ({
-      id: String(row.id),
+      id: String(row.id || row._id || ''),
       name: row.name || '',
       phone: row.phone || '',
       email: row.email || '',
       address: row.address || '',
-    }))
+    })).filter((row) => row.id && row.id !== 'undefined')
   }
 
   const addCustomer = async (body) => {
@@ -644,6 +646,17 @@ export function PosProvider({ children }) {
       phone: created.phone || body.phone || '',
       email: created.email || body.email || '',
       address: created.address || body.address || '',
+    }
+  }
+
+  const editCustomer = async (id, body) => {
+    const updated = await updateCustomer(id, body)
+    return {
+      id: String(updated.id || id),
+      name: updated.name || body.name || '',
+      phone: updated.phone || body.phone || '',
+      email: updated.email || body.email || '',
+      address: updated.address || body.address || '',
     }
   }
 
@@ -815,13 +828,23 @@ export function PosProvider({ children }) {
     })
   }
 
+  const refuseClosedCart = () => {
+    const gate = readBranchGate(user?.branch)
+    if (!gate.closed) return false
+    toast(closedCartMessage(gate), 'warn')
+    return true
+  }
+
   const addLine = (line) => {
+    if (refuseClosedCart()) return
     setCart((current) => ({ ...current, quote: null, lines: [...current.lines, { ...line, id: uid('line') }] }))
     setRecentIds((current) => [line.productId, ...current.filter((id) => id !== line.productId)].slice(0, 6))
     toast(`${line.name} added`)
   }
 
   const updateLine = (lineId, line) => {
+    const existing = cart.lines.find((item) => item.id === lineId)
+    if (existing && Number(line?.qty) > Number(existing.qty) && refuseClosedCart()) return
     setCart((current) => ({
       ...current,
       quote: null,
@@ -835,6 +858,8 @@ export function PosProvider({ children }) {
   }
 
   const setQty = (lineId, qty) => {
+    const existing = cart.lines.find((item) => item.id === lineId)
+    if (existing && qty > existing.qty && refuseClosedCart()) return
     setCart((current) => ({
       ...current,
       quote: null,
@@ -1281,7 +1306,7 @@ export function PosProvider({ children }) {
 
   const setPrepStatus = async (orderId, prepOrStatus) => {
     if (!orderId) return
-    if (!can(user, 'order:update_status') && user.role !== 'SUPER_ADMIN') {
+    if (!can(user, 'order:update_status') && !can(user, 'kitchen:update')) {
       toast('No kitchen status permission', 'bad')
       return
     }
@@ -1772,6 +1797,7 @@ export function PosProvider({ children }) {
       canEditOrder: (order) => canUserEditOrder(user, order),
       searchCustomers,
       addCustomer,
+      editCustomer,
       orders,
       history,
       ordersLoading,

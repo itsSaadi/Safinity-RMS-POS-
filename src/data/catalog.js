@@ -1,5 +1,5 @@
 export const restaurant = {
-  name: 'Orra',
+  name: 'Safinity RMS',
   branch: 'Clifton Kitchen',
   city: 'Karachi',
   counter: 'Counter 02',

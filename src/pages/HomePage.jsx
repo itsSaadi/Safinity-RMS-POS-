@@ -4,6 +4,7 @@ import { ShoppingBag } from 'lucide-react'
 import { employee } from '../data/catalog'
 import { resolveTaxPercent, summarize, usePos } from '../context/PosContext'
 import { greeting, pkr } from '../utils/format'
+import { BranchClosed, useBranchGate } from '../components/BranchHours'
 import CategoryRail from '../components/home/CategoryRail'
 import ProductCard from '../components/home/ProductCard'
 import SearchBar from '../components/home/SearchBar'
@@ -22,6 +23,7 @@ export default function HomePage() {
   const selectedPayment = paymentTypes.find((item) => item.id === cart.paymentTypeId)
   const totals = summarize(cart, resolveTaxPercent(selectedPayment, { cashTaxPercent, cardTaxPercent, method: selectedPayment?.kind }), taxInclusive, { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 })
   const featured = products.find((product) => product.featured)
+  const branchGate = useBranchGate()
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -36,6 +38,7 @@ export default function HomePage() {
   const recent = recentIds.map(productById).filter(Boolean)
 
   const openProduct = (product) => {
+    if (branchGate.closed) return
     if (!product?.available) return
     setEditor({ product, line: null })
   }
@@ -49,8 +52,10 @@ export default function HomePage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col xl:flex-row">
-      <CategoryRail active={category} onChange={setCategory} />
-      <section className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pb-28 xl:px-6 xl:pb-6">
+      {!branchGate.closed && <CategoryRail active={category} onChange={setCategory} />}
+      <section className={`min-h-0 min-w-0 flex-1 ${branchGate.closed ? 'flex' : 'overflow-y-auto px-4 pb-28 xl:px-6 xl:pb-6'}`}>
+        {branchGate.closed ? <BranchClosed gate={branchGate} className="w-full" /> : null}
+        {!branchGate.closed && <>
         <div className="sticky top-0 z-20 -mx-4 bg-bg/85 px-4 py-3 backdrop-blur xl:-mx-6 xl:px-6">
           <div className="mb-3 flex items-end justify-between gap-3">
             <div>
@@ -124,6 +129,7 @@ export default function HomePage() {
             ))}
           </div>
         )}
+        </>}
       </section>
 
       <aside className="hidden h-full w-[320px] shrink-0 xl:block">

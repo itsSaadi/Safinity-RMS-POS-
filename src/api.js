@@ -428,6 +428,10 @@ export async function createCustomer(body) {
   return api('/customers', { method: 'POST', body: JSON.stringify(body) })
 }
 
+export async function updateCustomer(id, body) {
+  return api(`/customers/${id}`, { method: 'PATCH', body: JSON.stringify(body) })
+}
+
 export async function createOrder(body) {
   return api('/orders', { method: 'POST', body: JSON.stringify(body) })
 }
@@ -569,7 +573,7 @@ export function mapOrder(row, extras = {}) {
     customerId: row.customerId ? String(row.customerId) : '',
     phone: address.phone || extras.phone || '',
     type: normalizeOrderTypeCode(row.orderType || 'DINE_IN'),
-    source: 'POS',
+    source: row.source || extras.source || 'POS',
     table: row.tableName || '',
     tableId: row.tableId ? String(row.tableId) : '',
     waiter: row.waiterName || '',

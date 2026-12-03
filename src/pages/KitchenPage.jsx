@@ -83,7 +83,8 @@ function playReadyBell() {
 }
 
 export default function KitchenPage() {
-  const { orders, setPrepStatus, setItemReady, loadOrders, ordersLoading } = usePos()
+  const { orders, setPrepStatus, setItemReady, loadOrders, ordersLoading, can } = usePos()
+  const canUpdate = can('kitchen:update')
   const [station, setStation] = useState('All')
   const [now, setNow] = useState(Date.now())
   const [ringing, setRinging] = useState(false)
@@ -183,7 +184,7 @@ export default function KitchenPage() {
               const id = event.dataTransfer.getData('text/plain') || dragId
               setOverColumn(null)
               setDragId(null)
-              if (id && column.drop) setPrepStatus(id, column.drop)
+              if (canUpdate && id && column.drop) setPrepStatus(id, column.drop)
             }}
             className={`flex min-h-[220px] flex-col rounded-2xl p-2 xl:min-h-0 ${column.wash} ${overColumn === column.id ? 'ring-2 ring-orange-500' : ''}`}
           >
@@ -203,9 +204,11 @@ export default function KitchenPage() {
                     now={now}
                     station={station}
                     action={column.action}
+                    canUpdate={canUpdate}
                     dragging={dragId === order.id}
-                    onAdvance={column.next ? () => advance(order.id, column.next) : null}
+                    onAdvance={canUpdate && column.next ? () => advance(order.id, column.next) : null}
                     onItem={(itemId, ready) => {
+                      if (!canUpdate) return
                       audioContext()
                       setItemReady(order.id, itemId, ready)
                     }}
@@ -228,7 +231,7 @@ export default function KitchenPage() {
   )
 }
 
-function Ticket({ order, now, station, action, onAdvance, onItem, dragging, onDragStart, onDragEnd }) {
+function Ticket({ order, now, station, action, canUpdate, onAdvance, onItem, dragging, onDragStart, onDragEnd }) {
   const { productById } = usePos()
   const late = order.prepStatus !== 'dispatched' && order.prepStatus !== 'cancelled' && now - order.createdAt > DELAY
   const items = station === 'All' ? order.items : order.items.filter((item) => item.station === station)
@@ -236,8 +239,9 @@ function Ticket({ order, now, station, action, onAdvance, onItem, dragging, onDr
   return (
     <motion.article
       layout
-      draggable
+      draggable={canUpdate}
       onDragStart={(event) => {
+        if (!canUpdate) return
         event.dataTransfer.effectAllowed = 'move'
         event.dataTransfer.setData('text/plain', order.id)
         onDragStart()
@@ -246,7 +250,7 @@ function Ticket({ order, now, station, action, onAdvance, onItem, dragging, onDr
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: dragging ? 0.45 : 1, y: 0 }}
       exit={{ opacity: 0 }}
-      className={`cursor-grab rounded-xl border bg-surface px-2.5 py-2 text-ink shadow-card active:cursor-grabbing ${late ? 'border-red-400' : order.prepStatus === 'ready' ? 'border-emerald-300' : 'border-line'}`}
+      className={`rounded-xl border bg-surface px-2.5 py-2 text-ink shadow-card ${canUpdate ? 'cursor-grab active:cursor-grabbing' : ''} ${late ? 'border-red-400' : order.prepStatus === 'ready' ? 'border-emerald-300' : 'border-line'}`}
     >
       <div className="flex items-center justify-between gap-2">
         <p className="truncate text-sm font-extrabold leading-none">{orderLabel(order)}</p>
@@ -266,8 +270,9 @@ function Ticket({ order, now, station, action, onAdvance, onItem, dragging, onDr
           <li key={item.id} className="flex items-start gap-1.5">
             <button
               type="button"
+              disabled={!canUpdate}
               onClick={() => onItem(item.id, !item.ready)}
-              className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded border text-[9px] font-bold ${item.ready ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-stone-300 bg-white dark:border-white/20 dark:bg-transparent'}`}
+              className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded border text-[9px] font-bold disabled:opacity-60 ${item.ready ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-stone-300 bg-white dark:border-white/20 dark:bg-transparent'}`}
               aria-label={`${item.ready ? 'Undo' : 'Mark'} ${item.name}`}
             >
               {item.ready ? '✓' : ''}

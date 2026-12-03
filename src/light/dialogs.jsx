@@ -7,7 +7,7 @@ import { notifications } from '../data/seed'
 import { resolveTaxPercent, summarize, usePos } from '../context/PosContext'
 import { choiceGroupError, choiceHint, choiceIds, groupLimits, hydrateChoiceMap, lineGroups, stateKey, toggleGroupChoice } from '../utils/choices'
 import { formatTime, itemsLabel, lineMeta, numericText, orderLabel, prepLabel, sameDay } from '../utils/format'
-import { INVOICE_TYPES, kitchenAdditions, preparePrintWindow, printInvoice, printKitchenAdditions } from '../utils/printInvoice'
+import { INVOICE_TYPES, preparePrintWindow, printInvoice } from '../utils/printInvoice'
 import Button from './Button'
 import Chip from './Chip'
 import ChoicePicker from '../components/ui/ChoicePicker'
@@ -166,11 +166,12 @@ function DiscountDialog({ close }) {
 }
 
 function CustomerDialog({ close }) {
-  const { cart, updateCart, waiters, zones, searchCustomers, addCustomer, toast } = usePos()
+  const { cart, updateCart, waiters, zones, searchCustomers, addCustomer, editCustomer, toast } = usePos()
   const [draft, setDraft] = useState({
     customerId: cart.customerId,
     customer: cart.customer,
     phone: cart.phone,
+    email: cart.email || '',
     address: cart.address,
     addressLat: cart.addressLat ?? '',
     addressLng: cart.addressLng ?? '',
@@ -178,10 +179,16 @@ function CustomerDialog({ close }) {
     zoneId: cart.zoneId,
     externalRef: cart.externalRef,
   })
+  const [linked, setLinked] = useState(() => (
+    cart.customerId
+      ? { id: cart.customerId, name: cart.customer || '', phone: cart.phone || '', email: cart.email || '', address: cart.address || '' }
+      : null
+  ))
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState([])
   const [searching, setSearching] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [updating, setUpdating] = useState(false)
   const set = (patch) => setDraft((current) => ({ ...current, ...patch }))
   const type = channelFromOrderCode(cart.orderType)
   const searchTerm = query.trim()
@@ -211,42 +218,117 @@ function CustomerDialog({ close }) {
   }, [searchTerm])
 
   const pickCustomer = (row) => {
+    const picked = {
+      id: row.id,
+      name: row.name || '',
+      phone: row.phone || '',
+      email: row.email || '',
+      address: row.address || '',
+    }
+    setLinked(picked)
     set({
-      customerId: row.id,
-      customer: row.name,
-      phone: row.phone || draft.phone,
-      address: row.address || draft.address,
+      customerId: picked.id,
+      customer: picked.name,
+      phone: picked.phone,
+      email: picked.email,
+      address: picked.address || draft.address,
     })
     setQuery('')
     setHits([])
   }
 
+  const showAddress = ['delivery', 'foodpanda', 'bite'].includes(type)
+  const customerFields = () => {
+    const name = draft.customer.trim()
+    const phone = draft.phone.trim()
+    const email = String(draft.email || '').trim()
+    const address = draft.address.trim()
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      toast('Enter a valid email', 'warn')
+      return null
+    }
+    return { name, phone, email, address }
+  }
+
+  const updateFound = async () => {
+    if (!draft.customerId) {
+      toast('Choose a customer from the search results', 'warn')
+      return
+    }
+    const fields = customerFields()
+    if (!fields) return
+    if (!fields.name) {
+      toast('Add a customer name', 'warn')
+      return
+    }
+    const body = {
+      name: fields.name,
+      phone: fields.phone,
+      email: fields.email,
+      ...(showAddress ? { address: fields.address } : {}),
+    }
+    setUpdating(true)
+    try {
+      const updated = await editCustomer(draft.customerId, body)
+      const next = {
+        id: updated.id || draft.customerId,
+        name: updated.name || fields.name,
+        phone: updated.phone ?? fields.phone,
+        email: updated.email ?? fields.email,
+        address: updated.address || fields.address,
+      }
+      setLinked(next)
+      set({
+        customerId: next.id,
+        customer: next.name,
+        phone: next.phone,
+        email: next.email,
+        address: showAddress ? next.address : draft.address,
+      })
+      updateCart({
+        customerId: next.id,
+        customer: next.name,
+        phone: next.phone,
+        email: next.email,
+        ...(showAddress ? { address: next.address } : {}),
+      })
+      toast('Customer updated')
+    } catch (error) {
+      toast(error.message || 'Could not update customer', 'bad')
+    } finally {
+      setUpdating(false)
+    }
+  }
+
   const save = async () => {
-    let next = { ...draft }
-    if (!next.customerId && next.customer.trim()) {
-      setSaving(true)
-      try {
+    const fields = customerFields()
+    if (!fields) return
+    let next = { ...draft, customer: fields.name, phone: fields.phone, email: fields.email, address: fields.address }
+    setSaving(true)
+    try {
+      if (!next.customerId && fields.name) {
         const created = await addCustomer({
-          name: next.customer.trim(),
-          phone: next.phone.trim() || undefined,
-          address: next.address.trim() || undefined,
+          name: fields.name,
+          phone: fields.phone || undefined,
+          email: fields.email || undefined,
+          address: fields.address || undefined,
         })
         next = {
           ...next,
           customerId: created.id,
           customer: created.name,
-          phone: created.phone || next.phone,
-          address: created.address || next.address,
+          phone: created.phone || fields.phone,
+          email: created.email || fields.email,
+          address: created.address || fields.address,
         }
-      } catch (error) {
-        toast(error.message || 'Could not save customer', 'bad')
-        setSaving(false)
-        return
       }
+      updateCart(next)
+      close()
+    } catch (error) {
+      toast(error.message || 'Could not save customer', 'bad')
+    } finally {
       setSaving(false)
     }
-    updateCart(next)
-    close()
   }
 
   return (
@@ -256,7 +338,12 @@ function CustomerDialog({ close }) {
       footer={(
         <>
           <Button onClick={close}>Cancel</Button>
-          <Button variant="primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
+          {(draft.customerId || hits.length > 0) && (
+            <Button onClick={updateFound} disabled={saving || updating}>
+              {updating ? 'Updating…' : 'Update'}
+            </Button>
+          )}
+          <Button variant="primary" onClick={save} disabled={saving || updating}>{saving ? 'Saving…' : 'Save'}</Button>
         </>
       )}
     >
@@ -289,8 +376,12 @@ function CustomerDialog({ close }) {
             ))}
           </div>
         )}
-        <Field label="Name" value={draft.customer} onChange={(customer) => set({ customer, customerId: '' })} />
-        {type !== 'dine-in' && <Field label="Phone" value={draft.phone} onChange={(phone) => set({ phone })} />}
+        <Field label="Name" value={draft.customer} onChange={(customer) => set({ customer })} />
+        {draft.customerId && (
+          <p className="-mt-1 text-[11px] text-[var(--pos-muted)]">Update saves these details on the customer. Save only puts them on this order.</p>
+        )}
+        <Field label="Phone" value={draft.phone} onChange={(phone) => set({ phone })} />
+        <Field label="Email" value={draft.email || ''} onChange={(email) => set({ email })} />
         {['delivery', 'foodpanda', 'bite'].includes(type) && (
           <>
             <Field label="Address" value={draft.address} onChange={(address) => set({ address })} />
@@ -801,35 +892,27 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
       cardAmount: method === 'card' ? totals.total : method === 'mixed' ? cardNum : 0,
       balance: method === 'later' ? totals.total : method === 'credit' ? Math.max(0, totals.total - receivedNum) : 0,
     }
-    const lineSnapshot = cart.lines
-    const additions = editing ? kitchenAdditions(lineSnapshot) : null
-    let kitchenWindow = null
-    if (!editing || additions.length) {
-      try {
-        kitchenWindow = preparePrintWindow()
-      } catch (error) {
-        toast(error.message || 'Allow pop-ups to print the kitchen ticket', 'bad')
-        return
-      }
+    let invoiceWindow = null
+    try {
+      invoiceWindow = preparePrintWindow()
+    } catch (error) {
+      toast(error.message || 'Allow pop-ups to print the invoice', 'bad')
+      return
     }
     setBusy(true)
     try {
       const wasEditing = editing
       const order = await placeOrder({ ...payment, wallet, txn })
-      if (kitchenWindow) {
-        try {
-          const printCtx = {
-            user,
-            branchLabel,
-            restaurant: user?.restaurant || {},
-            productById,
-          }
-          if (wasEditing) printKitchenAdditions(order, lineSnapshot, printCtx, kitchenWindow)
-          else printInvoice('kitchen', order, printCtx, kitchenWindow)
-        } catch (error) {
-          kitchenWindow.close()
-          toast(error.message || 'Could not print the kitchen ticket', 'bad')
-        }
+      try {
+        printInvoice('customer', order, {
+          user,
+          branchLabel,
+          restaurant: user?.restaurant || {},
+          productById,
+        }, invoiceWindow)
+      } catch (error) {
+        invoiceWindow.close()
+        toast(error.message || 'Could not print the invoice', 'bad')
       }
       if (wasEditing) {
         close()
@@ -838,7 +921,7 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
       }
       setDone({ ...order, change })
     } catch (err) {
-      kitchenWindow?.close()
+      invoiceWindow?.close()
       setError(err.message || 'Payment did not go through')
     } finally {
       setBusy(false)
@@ -1099,7 +1182,7 @@ function BellDialog({ close }) {
 
 function NavDialog({ close }) {
   const navigate = useNavigate()
-  const { signOut } = usePos()
+  const { signOut, can } = usePos()
   const go = (path) => {
     close()
     navigate(path)
@@ -1107,8 +1190,8 @@ function NavDialog({ close }) {
   return (
     <Modal title="Menu" onClose={close}>
       <div className="grid gap-2">
-        <Button onClick={() => go('/orders')}>Today’s orders</Button>
-        <Button onClick={() => go('/kitchen')}>Kitchen</Button>
+        {can('order:read') && <Button onClick={() => go('/orders')}>Today’s orders</Button>}
+        {can('kitchen:read') && <Button onClick={() => go('/kitchen')}>Kitchen</Button>}
         <Button onClick={() => go('/more')}>More tools</Button>
         <Button onClick={() => go('/settings')}>Layout settings</Button>
         <Button variant="danger" onClick={async () => { close(); await signOut() }}>Log out</Button>

@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Bike, Percent, Printer, Table2, Trash2, UserRound, Users, X } from 'lucide-react'
 import { needsItemReduceApproval } from '../api'
 import { resolveTaxPercent, summarize, usePos } from '../context/PosContext'
+import { useBranchGate } from '../components/BranchHours'
+import EmptyBasket from '../components/EmptyBasket'
 import Button from './Button'
 import CartItem from './CartItem'
 import Chip from './Chip'
@@ -33,6 +35,7 @@ export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onW
   const editing = Boolean(editingOrder?.id)
   const needsApproval = needsItemReduceApproval(user)
   const [pinAsk, setPinAsk] = useState(null)
+  const branchGate = useBranchGate()
 
   const changeQty = (line, next) => {
     if (editing && needsApproval && next < line.qty) {
@@ -141,7 +144,7 @@ export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onW
             <button
               type="button"
               aria-label="Clear customer"
-              onClick={() => updateCart({ customerId: '', customer: '', phone: '', address: '' })}
+              onClick={() => updateCart({ customerId: '', customer: '', phone: '', email: '', address: '' })}
               className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[var(--pos-muted)] active:bg-white/70"
             >
               <X size={12} />
@@ -158,7 +161,11 @@ export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onW
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {cart.lines.length === 0 && (
-          <p className="px-4 py-10 text-center text-sm text-[var(--pos-muted)]">Tap a product to start this order.</p>
+          <div className="grid place-items-center px-6 py-8 text-center">
+            <EmptyBasket />
+            <p className="mt-1 text-sm font-semibold text-[#0f172a]">The basket is empty</p>
+            <p className="mt-1 text-sm text-[var(--pos-muted)]">{branchGate.closed ? 'The branch is closed.' : 'Tap a product to start this order.'}</p>
+          </div>
         )}
         {cart.lines.map((line) => (
           <CartItem
