@@ -57,6 +57,12 @@ export function toggleGroupChoice(map, group, optionId) {
   return { ...map, [key]: [...selected, id] }
 }
 
+/** True when a size or a required choice group is still empty. */
+export function requiredFieldsOpen(product, variationId, groups, map) {
+  if ((product?.variations || []).length > 0 && !variationId) return true
+  return Boolean(choiceGroupError(groups, map))
+}
+
 export function choiceGroupError(groups, map) {
   for (const group of groups || []) {
     const { min, max } = groupLimits(group)

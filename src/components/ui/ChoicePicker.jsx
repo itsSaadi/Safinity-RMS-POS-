@@ -7,11 +7,11 @@ function priceLabel(price) {
   return `(${amount.toLocaleString('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`
 }
 
-export default function ChoicePicker({ title, hint, required = false, options = [], selected = [], onToggle }) {
+export default function ChoicePicker({ title, hint, required = false, pending = false, options = [], selected = [], onToggle }) {
   const [open, setOpen] = useState(true)
 
   return (
-    <section className="rounded-2xl border border-dashed border-[#d5dbe8] bg-white p-4">
+    <section className={`rounded-2xl border p-4 ${pending ? 'border-[#f6d58a] bg-[#fffbeb]' : 'border-[#e6ebf5] bg-white'}`}>
       <div className="flex items-start gap-3">
         <span className="mt-0.5 h-9 w-1 shrink-0 rounded-full bg-[#6d5efc]" aria-hidden />
         <div className="min-w-0 flex-1">

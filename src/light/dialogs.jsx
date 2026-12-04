@@ -5,7 +5,7 @@ import { authorizeItemReduce, groupTablesByFloor, isClosedOnToday, isPackedOrder
 import { channelFromOrderCode } from '../api'
 import { notifications } from '../data/seed'
 import { resolveTaxPercent, summarize, usePos } from '../context/PosContext'
-import { choiceGroupError, choiceHint, choiceIds, groupLimits, hydrateChoiceMap, lineGroups, stateKey, toggleGroupChoice } from '../utils/choices'
+import { choiceGroupError, choiceHint, choiceIds, groupLimits, hydrateChoiceMap, lineGroups, requiredFieldsOpen, stateKey, toggleGroupChoice } from '../utils/choices'
 import { formatTime, itemsLabel, lineMeta, numericText, orderLabel, prepLabel, sameDay } from '../utils/format'
 import { INVOICE_TYPES, preparePrintWindow, printInvoice } from '../utils/printInvoice'
 import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../printing/printOrder'
@@ -664,7 +664,7 @@ function TypeDialog({ close }) {
 
 function ItemDialog({ editor, close, onAdd, onUpdate }) {
   const { product, line } = editor
-  const initialVariationId = line?.variationId || product.variations[0]?.id || null
+  const initialVariationId = line?.variationId || null
   const [variationId, setVariationId] = useState(initialVariationId)
   const [choiceMap, setChoiceMap] = useState(() => hydrateChoiceMap(
     lineGroups(product, product.variations.find((item) => item.id === initialVariationId) || null),
@@ -673,18 +673,14 @@ function ItemDialog({ editor, close, onAdd, onUpdate }) {
   const [addonIds, setAddonIds] = useState(line?.addonIds || [])
   const [qty, setQty] = useState(line?.qty || 1)
   const [instructions, setInstructions] = useState(line?.instructions || '')
-  const [error, setError] = useState('')
   const variation = product.variations.find((item) => item.id === variationId) || null
   const groups = lineGroups(product, variation)
   const draft = { variationId, choiceMap, addonIds, qty, instructions }
   const preview = buildLine(product, draft)
+  const blocked = requiredFieldsOpen(product, variationId, groups, choiceMap)
 
   const save = () => {
-    const missing = choiceGroupError(groups, choiceMap)
-    if (missing) {
-      setError(missing)
-      return
-    }
+    if (blocked || choiceGroupError(groups, choiceMap)) return
     if (line) onUpdate(line.id, preview)
     else onAdd(preview)
     close()
@@ -697,36 +693,50 @@ function ItemDialog({ editor, close, onAdd, onUpdate }) {
       wide
       footer={(
         <>
+          {blocked && (
+            <p className="mr-auto self-center text-xs font-semibold text-[#b45309]">Please fill all required fields</p>
+          )}
           <Button onClick={close}>Cancel</Button>
-          <Button variant="primary" onClick={save}>{line ? 'Update' : 'Add'} · {money(preview.unitPrice * qty)}</Button>
+          <Button variant="primary" disabled={blocked} onClick={save}>{line ? 'Update' : 'Add'} · {money(preview.unitPrice * qty)}</Button>
         </>
       )}
     >
       <div className="space-y-4">
         <DealLines source={product} className="space-y-0.5 text-sm text-[var(--pos-muted)]" />
         {product.variations.length > 0 && (
-          <ChoiceRow label="Size">
-            {product.variations.map((option) => (
-              <Chip key={option.id} active={variationId === option.id} onClick={() => setVariationId(option.id)}>
-                {option.name}
-                <span className={variationId === option.id ? 'text-white/80' : 'text-[var(--pos-muted)]'}>
-                  PKR {money(product.price + (option.price || 0))}
-                </span>
-              </Chip>
-            ))}
-          </ChoiceRow>
+          <div>
+            <p className="mb-2 flex items-center gap-2 text-xs font-medium text-[#64748b]">
+              Size
+              {!variationId && <span className="font-semibold text-[#b45309]">Required</span>}
+            </p>
+            <div className={`flex flex-wrap gap-2 rounded-xl p-1.5 ${variationId ? '' : 'bg-[#fffbeb]'}`}>
+              {product.variations.map((option) => (
+                <Chip key={option.id} active={variationId === option.id} onClick={() => setVariationId(option.id)}>
+                  {option.name}
+                  <span className={variationId === option.id ? 'text-white/80' : 'text-[var(--pos-muted)]'}>
+                    PKR {money(product.price + (option.price || 0))}
+                  </span>
+                </Chip>
+              ))}
+            </div>
+          </div>
         )}
-        {groups.map((group) => (
-          <ChoicePicker
-            key={stateKey(group)}
-            title={group.name}
-            hint={group.owner ? `${group.owner}. ${choiceHint(group)}` : choiceHint(group)}
-            required={groupLimits(group).min > 0}
-            options={group.options}
-            selected={choiceIds(choiceMap[stateKey(group)])}
-            onToggle={(optionId) => setChoiceMap((current) => toggleGroupChoice(current, group, optionId))}
-          />
-        ))}
+        {groups.map((group) => {
+          const limits = groupLimits(group)
+          const picked = choiceIds(choiceMap[stateKey(group)])
+          return (
+            <ChoicePicker
+              key={stateKey(group)}
+              title={group.name}
+              hint={group.owner ? `${group.owner}. ${choiceHint(group)}` : choiceHint(group)}
+              required={limits.min > 0}
+              pending={limits.min > 0 && picked.length < limits.min}
+              options={group.options}
+              selected={picked}
+              onToggle={(optionId) => setChoiceMap((current) => toggleGroupChoice(current, group, optionId))}
+            />
+          )
+        })}
         {product.addons.length > 0 && (
           <ChoicePicker
             title="Add-ons"
@@ -747,7 +757,6 @@ function ItemDialog({ editor, close, onAdd, onUpdate }) {
           <span className="w-8 text-center text-base font-semibold">{qty}</span>
           <Button onClick={() => setQty((value) => value + 1)}>+</Button>
         </div>
-        {error && <p className="text-sm font-semibold text-[var(--pos-danger)]">{error}</p>}
       </div>
     </Modal>
   )
