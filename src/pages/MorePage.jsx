@@ -9,7 +9,7 @@ const tiles = [
   { to: '/riders', title: 'Riders', copy: 'Who is out', icon: Bike, permission: 'rider:read' },
   { to: '/stats', title: 'Stats', copy: 'Sales and menu', icon: BarChart3, permission: 'report:read' },
   { to: '/expenses', title: 'Expenses', copy: 'Costs in a date range', icon: Wallet, permission: 'expense:read' },
-  { to: '/cash', title: 'Cash closing', copy: 'Count the drawer', icon: Landmark },
+  { to: '/cash', title: 'Cash closing', copy: 'Count the drawer', icon: Landmark, permission: 'cash_closing:read' },
   { to: '/settings', title: 'Layout', copy: 'Classic or light', icon: Settings },
 ]
 

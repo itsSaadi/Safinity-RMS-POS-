@@ -17,10 +17,14 @@ function shopInfo(ctx = {}) {
   const restaurant = ctx.restaurant || {}
   const branch = ctx.user?.branch || {}
   const branchName = ctx.branchLabel || branch.name || restaurant.branch || ''
+  const phones = (Array.isArray(branch.contacts) ? branch.contacts : [])
+    .map((item) => String(item || '').trim())
+    .filter((item) => item && !/^0+$/.test(item))
+  if (!phones.length && restaurant.phone) phones.push(String(restaurant.phone).trim())
   return {
     name: branchName || 'Safinity RMS',
     address: branch.address || restaurant.address || [branchName, restaurant.city].filter(Boolean).join(', '),
-    phone: restaurant.phone || '',
+    phones,
     logo: String(branch.logoUrl || restaurant.logoUrl || '').trim(),
   }
 }
@@ -30,6 +34,8 @@ function logoHtml(url) {
   return `<img class="logo" src="${esc(url)}" alt="" />`
 }
 
+const FONT_LINK = `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" />`
+
 const PRINT_SCRIPT = `
   <script>
     function goPrint() {
@@ -37,42 +43,62 @@ const PRINT_SCRIPT = `
       window.__printed = true;
       try { window.focus(); window.print(); } catch (e) {}
     }
+    function afterFonts(run) {
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(run).catch(run);
+        return;
+      }
+      run();
+    }
     function arm() {
       var pending = Array.prototype.filter.call(document.images || [], function (img) { return !img.complete; });
-      if (!pending.length) { setTimeout(goPrint, 200); return; }
+      if (!pending.length) { afterFonts(function () { setTimeout(goPrint, 80); }); return; }
       var left = pending.length;
-      function done() { left -= 1; if (left <= 0) setTimeout(goPrint, 80); }
+      function done() { left -= 1; if (left <= 0) afterFonts(function () { setTimeout(goPrint, 40); }); }
       Array.prototype.forEach.call(pending, function (img) {
         img.addEventListener('load', done);
         img.addEventListener('error', done);
       });
-      setTimeout(goPrint, 1800);
+      setTimeout(function () { afterFonts(goPrint); }, 1800);
     }
     if (document.readyState === 'complete') arm();
     else window.addEventListener('load', arm);
   </script>`
 
+function filled(value) {
+  const text = String(value ?? '').trim()
+  if (!text || text === '—' || text === '-' || /^n\/?a$/i.test(text) || /^walk[-\s]?in$/i.test(text)) return ''
+  return text
+}
+
 function metaRows(order, user) {
   const created = order.createdAt ? new Date(order.createdAt) : new Date()
-  const date = formatShortDate(created)
-  const time = formatTime(created)
-  return {
-    left: [
-      ['Name', order.customer || 'Walk-in'],
-      ['Order Type', typeLabel(order.type)],
-      order.table ? ['Table No', order.table] : null,
-      ['Order Date', date],
-      ['Contact No', order.phone || '—'],
-      ['Payment Type', order.paymentTypeName || order.paymentMethod || '—'],
-    ].filter(Boolean),
-    right: [
-      ['Order Taker', user?.name || 'Cashier'],
-      ['Order Time', time],
-      ['Order Channel', order.source || 'POS'],
-      ['Waiter', order.waiter || '—'],
-      order.rider ? ['Rider', order.rider] : null,
-    ].filter(Boolean),
-  }
+  const kind = String(order.type || '').toLowerCase().replace(/[\s_]+/g, '-')
+  const dineIn = kind === 'dine-in' || kind === 'dinein'
+  const delivery = kind === 'delivery' || kind === 'foodpanda' || kind === 'food-panda' || kind === 'bite' || kind === 'bites'
+  return [
+    ['Name', filled(order.customer)],
+    ['Order Type', filled(typeLabel(order.type))],
+    dineIn ? ['Table', filled(order.table)] : null,
+    delivery ? ['Address', filled(order.address), true] : null,
+    ['Order Date', formatShortDate(created)],
+    ['Order Time', formatTime(created)],
+    ['Order Taker', filled(user?.name)],
+    ['Channel', filled(order.source)],
+    ['Waiter', filled(order.waiter)],
+    ['Rider', filled(order.rider)],
+    ['Contact', filled(order.phone)],
+    ['Payment', filled(order.paymentTypeName || order.paymentMethod)],
+  ].filter((row) => row && row[1])
+}
+
+function metaHtml(order, user) {
+  return `<div class="facts">${metaRows(order, user).map(([label, value, wrap]) => `<div class="fact"><span class="label">${esc(label)}</span><span class="val${wrap ? ' wrap' : ''}">${esc(value)}</span></div>`).join('')}</div>`
+}
+
+function phonesHtml(phones) {
+  if (!phones?.length) return ''
+  return `<div class="phones">${phones.map((phone) => `<span>${esc(phone)}</span>`).join('')}</div>`
 }
 
 function itemLinesHtml(order, { showPrice }) {
@@ -130,11 +156,12 @@ function shell(title, body, options = {}) {
 <head>
   <meta charset="utf-8" />
   <title>${esc(title)}</title>
+  ${FONT_LINK}
   <style>
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: Arial, Helvetica, sans-serif;
+      font-family: Montserrat, "Segoe UI", system-ui, sans-serif;
       color: #111;
       background: #fff;
     }
@@ -155,13 +182,25 @@ function shell(title, body, options = {}) {
       border-top: 1px dashed #333;
       margin: 10px 0;
     }
-    .grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 6px 10px;
+    .facts { margin-top: 2px; }
+    .fact {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      margin: 1px 0;
     }
-    .meta div { margin-bottom: 2px; }
-    .label { color: #444; }
+    .label { color: #444; white-space: nowrap; }
+    .val { font-weight: 600; text-align: right; white-space: nowrap; }
+    .val.wrap { white-space: normal; max-width: 62%; }
+    .phones {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 2px 10px;
+      margin-top: 2px;
+      font-weight: 600;
+    }
     .order-no { text-align: center; font-weight: 800; font-size: 14px; margin: 4px 0 8px; }
     .heads {
       display: flex;
@@ -213,20 +252,16 @@ function shell(title, body, options = {}) {
 
 function buildCustomerHtml(order, ctx, options) {
   const shop = shopInfo(ctx)
-  const meta = metaRows(order, ctx.user)
   const paid = String(order.paymentStatus || '').toLowerCase() === 'paid'
   return shell(`Customer Invoice ${orderLabel(order)}`, `
     <div class="center">
       ${logoHtml(shop.logo)}
       <div class="shop-name">${esc(shop.name)}</div>
       ${shop.address ? `<div class="muted">${esc(shop.address)}</div>` : ''}
-      ${shop.phone ? `<div class="muted">${esc(shop.phone)}</div>` : ''}
+      ${phonesHtml(shop.phones)}
       <div class="title">Customer Invoice</div>
     </div>
-    <div class="grid meta">
-      <div>${meta.left.map(([k, v]) => `<div><span class="label">${esc(k)}:</span> ${esc(v)}</div>`).join('')}</div>
-      <div>${meta.right.map(([k, v]) => `<div><span class="label">${esc(k)}:</span> ${esc(v)}</div>`).join('')}</div>
-    </div>
+    ${metaHtml(order, ctx.user)}
     <hr class="dash" />
     <div class="order-no">Order No ${esc(orderLabel(order))}</div>
     <div class="heads"><span>Items</span><span>Price</span></div>
@@ -248,18 +283,16 @@ export function customerInvoiceDocument(order, ctx = {}) {
 
 function buildProvisionHtml(order, ctx) {
   const shop = shopInfo(ctx)
-  const meta = metaRows(order, ctx.user)
   const paid = String(order.paymentStatus || '').toLowerCase() === 'paid'
   return shell(`Provision Invoice ${orderLabel(order)}`, `
     <div class="center">
       ${logoHtml(shop.logo)}
       <div class="shop-name">${esc(shop.name)}</div>
+      ${shop.address ? `<div class="muted">${esc(shop.address)}</div>` : ''}
+      ${phonesHtml(shop.phones)}
       <div class="title">Provision Invoice</div>
     </div>
-    <div class="grid meta">
-      <div>${meta.left.map(([k, v]) => `<div><span class="label">${esc(k)}:</span> ${esc(v)}</div>`).join('')}</div>
-      <div>${meta.right.map(([k, v]) => `<div><span class="label">${esc(k)}:</span> ${esc(v)}</div>`).join('')}</div>
-    </div>
+    ${metaHtml(order, ctx.user)}
     <hr class="dash" />
     <div class="order-no">Order No ${esc(orderLabel(order))}</div>
     <div class="heads"><span>Items</span><span>Price</span></div>
@@ -400,26 +433,31 @@ function buildSalesReportHtml(report) {
 <head>
   <meta charset="utf-8" />
   <title>Sales report</title>
+  ${FONT_LINK}
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; }
-    .sheet { width: 720px; max-width: 100%; margin: 0 auto; padding: 28px 32px 40px; }
-    h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: 0.04em; text-align: center; }
-    .logo { display: block; height: 72px; width: auto; max-width: 180px; object-fit: contain; margin: 0 auto 12px; }
+    body { margin: 0; font-family: Montserrat, "Segoe UI", system-ui, sans-serif; color: #111; background: #fff; }
+    .sheet { width: 420px; max-width: 100%; margin: 0 auto; padding: 12px 8px 20px; }
+    h1 { margin: 0 0 8px; font-size: 18px; font-weight: 700; letter-spacing: 0.06em; text-align: center; }
+    .logo { display: block; height: 52px; width: auto; max-width: 140px; object-fit: contain; margin: 0 auto 6px; }
     .meta, .grid, .items { width: 100%; border-collapse: collapse; }
-    .meta td { padding: 3px 0; font-size: 13px; }
-    .meta td:first-child { width: 120px; color: #444; }
-    h2 { margin: 22px 0 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
-    .grid td, .items th, .items td { padding: 6px 0; font-size: 13px; vertical-align: top; }
+    .meta td { padding: 1px 0; font-size: 12px; line-height: 1.35; }
+    .meta td:first-child { width: 72px; color: #333; }
+    .meta td.num { font-weight: 700; }
+    h2 { margin: 10px 0 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    .grid td, .items th, .items td { padding: 1px 0; font-size: 12px; line-height: 1.35; vertical-align: baseline; }
     .grid td:first-child, .items th:first-child, .items td:first-child { text-align: left; }
-    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .items th { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #444; border-bottom: 1px solid #111; }
-    .items td { border-bottom: 1px solid #e5e5e5; }
-    .strong td { font-weight: 700; border-top: 1px solid #111; border-bottom: 0; }
-    .empty { margin: 0; font-size: 13px; color: #555; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 700; }
+    .items th { padding-bottom: 2px; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #333; border-bottom: 1px solid #111; }
+    .items td { border-bottom: 1px solid #ececec; }
+    .qty { width: 52px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .items td.num, .items th.num { width: 96px; }
+    .strong td { font-weight: 700; border-top: 1px solid #111; border-bottom: 0; padding-top: 3px; }
+    .empty { margin: 0; font-size: 12px; color: #444; }
+    @page { margin: 10mm; }
     @media print {
       body { margin: 0; }
-      .sheet { width: auto; padding: 0; }
+      .sheet { width: 420px; padding: 0; }
     }
   </style>
 </head>
@@ -428,9 +466,9 @@ function buildSalesReportHtml(report) {
     ${report.logoUrl ? `<img class="logo" src="${esc(report.logoUrl)}" alt="" />` : ''}
     <h1>SALES REPORT</h1>
     <table class="meta">
-      <tr><td>Cashier</td><td>${esc(report.cashier || 'Cashier')}</td></tr>
-      <tr><td>Date</td><td>${esc(reportDate(report.from, report.to))}</td></tr>
-      ${report.branch ? `<tr><td>Branch</td><td>${esc(report.branch)}</td></tr>` : ''}
+      <tr><td>Cashier</td><td class="num">${esc(report.cashier || 'Cashier')}</td></tr>
+      <tr><td>Date</td><td class="num">${esc(reportDate(report.from, report.to))}</td></tr>
+      ${report.branch ? `<tr><td>Branch</td><td class="num">${esc(report.branch)}</td></tr>` : ''}
     </table>
 
     <h2>Sales</h2>
@@ -451,9 +489,9 @@ function buildSalesReportHtml(report) {
     ${payments.length ? `
       <h2>Payments</h2>
       <table class="items">
-        <thead><tr><th>Type</th><th class="num">Orders</th><th class="num">Collected</th></tr></thead>
+        <thead><tr><th>Type</th><th class="qty">Orders</th><th class="num">Collected</th></tr></thead>
         <tbody>
-          ${payments.map((row) => `<tr><td>${esc(row.paymentTypeName || 'Payment')}</td><td class="num">${esc(row.orderCount || 0)}</td><td class="num">${esc(rs(row.collected ?? row.sales))}</td></tr>`).join('')}
+          ${payments.map((row) => `<tr><td>${esc(row.paymentTypeName || 'Payment')}</td><td class="qty">${esc(row.orderCount || 0)}</td><td class="num">${esc(rs(row.collected ?? row.sales))}</td></tr>`).join('')}
         </tbody>
       </table>
     ` : ''}
@@ -472,10 +510,10 @@ function buildSalesReportHtml(report) {
     <h2>Items sold</h2>
     ${items.length ? `
       <table class="items">
-        <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Amount</th></tr></thead>
+        <thead><tr><th>Item</th><th class="qty">Qty</th><th class="num">Amount</th></tr></thead>
         <tbody>
-          ${items.map((row) => `<tr><td>${esc(row.name || 'Item')}</td><td class="num">${esc(row.quantity || 0)}</td><td class="num">${esc(rs(row.revenue))}</td></tr>`).join('')}
-          <tr class="strong"><td>Total</td><td class="num">${esc(items.reduce((sum, row) => sum + (Number(row.quantity) || 0), 0))}</td><td class="num">${esc(rs(items.reduce((sum, row) => sum + (Number(row.revenue) || 0), 0)))}</td></tr>
+          ${items.map((row) => `<tr><td>${esc(row.name || 'Item')}</td><td class="qty">${esc(row.quantity || 0)}</td><td class="num">${esc(rs(row.revenue))}</td></tr>`).join('')}
+          <tr class="strong"><td>Total</td><td class="qty">${esc(items.reduce((sum, row) => sum + (Number(row.quantity) || 0), 0))}</td><td class="num">${esc(rs(items.reduce((sum, row) => sum + (Number(row.revenue) || 0), 0)))}</td></tr>
         </tbody>
       </table>
     ` : '<p class="empty">No items sold.</p>'}

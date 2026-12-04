@@ -377,6 +377,32 @@ export async function updateExpense(id, body) {
   return api(`/expenses/${id}`, { method: 'PATCH', body: JSON.stringify(body) })
 }
 
+export function fetchCashClosingSummary(branchId) {
+  const query = new URLSearchParams({ branchId: String(branchId) })
+  return api(`/cash-closings/summary?${query}`, { fresh: true })
+}
+
+export function setCashOpeningFloat(body) {
+  return api('/cash-closings/opening-float', { method: 'PUT', body: JSON.stringify(body) })
+}
+
+export function postCashClosing(body) {
+  return api('/cash-closings', { method: 'POST', body: JSON.stringify(body) })
+}
+
+export function fetchCashClosings({ branchId, from, to, page, limit } = {}) {
+  const query = new URLSearchParams({ branchId: String(branchId) })
+  if (from) query.set('from', from)
+  if (to) query.set('to', to)
+  if (page) query.set('page', String(page))
+  if (limit) query.set('limit', String(limit))
+  return api(`/cash-closings?${query}`)
+}
+
+export function fetchCashClosing(id) {
+  return api(`/cash-closings/${id}`)
+}
+
 export async function deleteExpense(id) {
   return api(`/expenses/${id}`, { method: 'DELETE' })
 }

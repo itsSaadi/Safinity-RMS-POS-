@@ -124,7 +124,7 @@ function ShiftGate() {
             <Route path="riders" element={<Permit permission="rider:read"><RidersPage /></Permit>} />
             <Route path="stats" element={<Permit permission="report:read"><StatsPage /></Permit>} />
             <Route path="expenses" element={<Permit permission="expense:read"><ExpensesPage /></Permit>} />
-            <Route path="cash" element={<CashPage />} />
+            <Route path="cash" element={<Permit permission="cash_closing:read"><CashPage /></Permit>} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
