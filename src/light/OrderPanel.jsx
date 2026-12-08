@@ -172,9 +172,9 @@ export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onW
       ) : null}
       {!editing ? (
         <div className="grid grid-cols-3 gap-1 px-3 pb-1.5">
-          <Button className="h-8 min-h-0 gap-1 !border-transparent !bg-[#e0f2fe] px-2 text-[11px] !text-[#0369a1]" onClick={onPrint}><Printer size={13} /> Open order</Button>
-          <Button className="h-8 min-h-0 gap-1 !border-transparent !bg-[#f1f5f9] px-2 text-[11px] !text-[#334155]" onClick={onNote}><NotebookPen size={13} /> Note</Button>
-          <Button className="h-8 min-h-0 gap-1 !border-transparent !bg-[#fff4d6] px-2 text-[11px] !text-[#b45309]" onClick={onDiscount}><Percent size={13} /> Discount</Button>
+          <Button className="h-8 min-h-0 gap-0.5 !border-transparent !bg-[#e0f2fe] px-1 text-[10px] !text-[#0369a1] whitespace-nowrap" onClick={onPrint}><Printer size={12} className="shrink-0" /> Open order</Button>
+          <Button className="h-8 min-h-0 gap-0.5 !border-transparent !bg-[#f1f5f9] px-1 text-[10px] !text-[#334155] whitespace-nowrap" onClick={onNote}><NotebookPen size={12} className="shrink-0" /> Note</Button>
+          <Button className="h-8 min-h-0 gap-0.5 !border-transparent !bg-[#fff4d6] px-1 text-[10px] !text-[#b45309] whitespace-nowrap" onClick={onDiscount}><Percent size={12} className="shrink-0" /> Discount</Button>
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-1 px-3 pb-1.5">

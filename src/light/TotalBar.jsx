@@ -21,25 +21,25 @@ export default function TotalBar({
             <button
               type="button"
               onClick={onPrint}
-              className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-transparent bg-[#e0f2fe] px-1.5 text-[10px] font-semibold text-[#0369a1] active:brightness-95"
+              className="inline-flex h-8 items-center justify-center gap-0.5 rounded-lg border border-transparent bg-[#e0f2fe] px-1 text-[10px] font-semibold whitespace-nowrap text-[#0369a1] active:brightness-95"
             >
-              <Printer size={12} className="shrink-0" />
+              <Printer size={11} className="shrink-0" />
               Open order
             </button>
             <button
               type="button"
               onClick={onPayLater}
-              className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-[var(--pos-border)] bg-[#f8fafc] px-1.5 text-[10px] font-semibold text-[var(--pos-text)] active:bg-[#eef3fb]"
+              className="inline-flex h-8 items-center justify-center gap-0.5 rounded-lg border border-[var(--pos-border)] bg-[#f8fafc] px-1 text-[10px] font-semibold whitespace-nowrap text-[var(--pos-text)] active:bg-[#eef3fb]"
             >
-              <Clock3 size={12} className="shrink-0 text-[var(--pos-muted)]" />
+              <Clock3 size={11} className="shrink-0 text-[var(--pos-muted)]" />
               Place order
             </button>
             <button
               type="button"
               onClick={onPayNow}
-              className="inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-[var(--pos-success)] px-1.5 text-[10px] font-semibold text-white active:brightness-95"
+              className="inline-flex h-8 items-center justify-center gap-0.5 rounded-lg bg-[var(--pos-success)] px-1 text-[10px] font-semibold whitespace-nowrap text-white active:brightness-95"
             >
-              <Banknote size={12} className="shrink-0" />
+              <Banknote size={11} className="shrink-0" />
               Complete order
             </button>
           </div>
