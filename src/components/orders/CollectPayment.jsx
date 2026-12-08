@@ -6,6 +6,7 @@ import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../../printing/
 import { usesQzTray } from '../../printing/printSettings'
 import { preparePrintWindow } from '../../utils/printInvoice'
 import { lineMeta, numericText, orderLabel, pkr, typeLabel } from '../../utils/format'
+import { BusySpinner } from '../ui/ModuleLoader'
 
 const quickCash = [1000, 2000, 5000]
 
@@ -166,7 +167,9 @@ function CollectForm({ orderId }) {
         </div>
         <div className="flex justify-end gap-2 border-t border-line px-5 py-4">
           <button type="button" onClick={cancelCollect} className="h-12 rounded-2xl bg-soft px-4 text-sm font-bold">Cancel</button>
-          <button type="button" onClick={charge} disabled={busy} className="h-12 rounded-2xl bg-[#16a34a] px-4 text-sm font-bold text-white disabled:opacity-60">Take {pkr(due)}</button>
+          <button type="button" onClick={charge} disabled={busy} className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-[#16a34a] px-4 text-sm font-bold text-white disabled:opacity-60">
+            {busy ? <><BusySpinner /> Take</> : <>Take {pkr(due)}</>}
+          </button>
         </div>
       </div>
     </div>

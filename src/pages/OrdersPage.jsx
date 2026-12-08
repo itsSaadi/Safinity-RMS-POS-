@@ -10,6 +10,7 @@ import DealLines from '../components/ui/DealLines'
 import EmptyNote from '../components/EmptyNote'
 import OrderDrawer from '../components/orders/OrderDrawer'
 import PrintInvoiceMenu from '../components/orders/PrintInvoiceMenu'
+import ModuleLoader from '../components/ui/ModuleLoader'
 
 const payments = ['all', 'paid', 'unpaid', 'partial']
 const todayPreps = ['all', 'received', 'preparing', 'dispatched', 'cancelled']
@@ -210,7 +211,7 @@ export default function OrdersPage({ source = 'today' }) {
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#94a3b8]" />
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Order number, guest, waiter, table, or item" className="h-10 w-full rounded-full border border-[#e2e8f0] bg-white pl-9 pr-3 text-sm font-semibold text-[#0f172a] outline-none" />
         </div>
-        {(ordersLoading || rangeLoading) && <span className="shrink-0 text-[11px] font-bold text-[#94a3b8]">Syncing…</span>}
+        {(ordersLoading || rangeLoading) && <ModuleLoader variant="inline" className="shrink-0" label="Syncing orders" />}
         <button type="button" onClick={() => loadOrders(undefined, undefined, { force: true }).catch(() => {})} className="h-10 shrink-0 rounded-full border border-[#e2e8f0] bg-white px-4 text-sm font-bold text-[#0f172a]">
           Refresh
         </button>
@@ -283,7 +284,9 @@ export default function OrdersPage({ source = 'today' }) {
 
       <div className="mt-4 min-h-0 flex-1 overflow-y-auto pb-20">
         {filtered.length === 0 && (
-          <EmptyNote emoji="🧾" title={rangeError || 'No orders'} />
+          (ordersLoading || rangeLoading)
+            ? <ModuleLoader variant="panel" size="md" label="Loading orders" />
+            : <EmptyNote emoji="🧾" title={rangeError || 'No orders'} />
         )}
         {mode === 'cards' ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">

@@ -14,6 +14,7 @@ import CartPanel from '../components/home/CartPanel'
 import CustomizeModal from '../components/home/CustomizeModal'
 import CheckoutModal from '../components/home/CheckoutModal'
 import FoodImage from '../components/ui/FoodImage'
+import ModuleLoader from '../components/ui/ModuleLoader'
 
 export default function HomePage() {
   const { cart, addLine, updateLine, recentIds, products, productById, user, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, menuLoading, shiftRequired, currentShift } = usePos()
@@ -118,14 +119,11 @@ export default function HomePage() {
 
         <div className="mb-3 mt-5 flex items-center justify-between">
           <h2 className="text-lg font-extrabold">{query ? 'Matches' : 'The menu'}</h2>
-          <span className="text-sm text-muted">{menuLoading ? 'Loading…' : `${visible.length} dishes`}</span>
+          <span className="text-sm text-muted">{menuLoading ? <ModuleLoader variant="inline" label="Loading menu" /> : `${visible.length} dishes`}</span>
         </div>
         {menuLoading ? (
-          <div className="grid place-items-center rounded-[28px] bg-surface px-6 py-20 shadow-card">
-            <div className="text-center">
-              <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-orange-500 border-t-transparent" />
-              <p className="mt-3 text-sm font-semibold text-muted">Loading menu…</p>
-            </div>
+          <div className="rounded-[28px] bg-surface px-6 shadow-card">
+            <ModuleLoader variant="panel" size="lg" tone="orange" label="Loading menu" />
           </div>
         ) : visible.length === 0 ? (
           <EmptyNote emoji="🍽️" title="No dishes" className="rounded-[28px] bg-surface shadow-card" />

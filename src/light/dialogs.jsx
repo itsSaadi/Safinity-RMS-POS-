@@ -11,6 +11,7 @@ import { INVOICE_TYPES, kitchenAdditions, preparePrintWindow, printInvoice } fro
 import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../printing/printOrder'
 import { usesQzTray } from '../printing/printSettings'
 import EmptyNote from '../components/EmptyNote'
+import ModuleLoader, { BusySpinner } from '../components/ui/ModuleLoader'
 import Button from './Button'
 import Chip from './Chip'
 import ChoicePicker from '../components/ui/ChoicePicker'
@@ -82,7 +83,7 @@ export function ReducePinDialog({ close, onConfirm, removing = false }) {
       footer={(
         <>
           <Button onClick={close} disabled={busy}>Cancel</Button>
-          <Button variant="primary" type="submit" form="reduce-pin" disabled={busy}>{busy ? 'Checking…' : 'Approve'}</Button>
+          <Button variant="primary" type="submit" form="reduce-pin" disabled={busy}>{busy ? <><BusySpinner /> Approve</> : 'Approve'}</Button>
         </>
       )}
     >
@@ -344,10 +345,10 @@ function CustomerDialog({ close }) {
           <Button onClick={close}>Cancel</Button>
           {(draft.customerId || hits.length > 0) && (
             <Button onClick={updateFound} disabled={saving || updating}>
-              {updating ? 'Updating…' : 'Update'}
+              {updating ? <><BusySpinner tone="slate" /> Update</> : 'Update'}
             </Button>
           )}
-          <Button variant="primary" onClick={save} disabled={saving || updating}>{saving ? 'Saving…' : 'Save'}</Button>
+          <Button variant="primary" onClick={save} disabled={saving || updating}>{saving ? <><BusySpinner /> Save</> : 'Save'}</Button>
         </>
       )}
     >
@@ -366,7 +367,7 @@ function CustomerDialog({ close }) {
         </label>
         {(searching || hits.length > 0 || searchTerm.length >= 2) && (
           <div className="max-h-40 overflow-y-auto rounded-[var(--pos-radius)] border border-[var(--pos-border)]">
-            {searching && <p className="px-3 py-2 text-xs text-[var(--pos-muted)]">Searching…</p>}
+            {searching && <ModuleLoader variant="inline" className="px-3 py-2" label="Searching customers" />}
             {!searching && hits.length === 0 && <EmptyNote emoji="👤" title="No customers" className="py-4" />}
             {hits.map((row) => (
               <button
@@ -583,7 +584,7 @@ function TableDialog({ close }) {
       )}
     >
       {loading && tables.length === 0 ? (
-        <p className="py-8 text-center text-sm font-semibold text-[var(--pos-muted)]">Loading tables…</p>
+        <ModuleLoader variant="panel" size="md" bordered label="Loading tables" />
       ) : tables.length === 0 ? (
         <EmptyNote emoji="🪑" title="No tables" />
       ) : (
@@ -1067,7 +1068,7 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
         footer={(
           <>
             <Button onClick={close}>Cancel</Button>
-            <Button variant="dark" onClick={charge} disabled={busy}>Place order · {money(totals.total)}</Button>
+            <Button variant="dark" onClick={charge} disabled={busy}>{busy ? <><BusySpinner /> Place order</> : <>Place order · {money(totals.total)}</>}</Button>
           </>
         )}
       >
@@ -1090,7 +1091,7 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
       footer={(
         <>
           <Button onClick={close}>Cancel</Button>
-          <Button variant="success" onClick={charge} disabled={busy}>Complete {money(totals.total)}</Button>
+          <Button variant="success" onClick={charge} disabled={busy}>{busy ? <><BusySpinner /> Complete</> : <>Complete {money(totals.total)}</>}</Button>
         </>
       )}
     >

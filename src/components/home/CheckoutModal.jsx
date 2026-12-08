@@ -8,6 +8,7 @@ import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../../printing/
 import { usesQzTray } from '../../printing/printSettings'
 import Overlay from '../ui/Overlay'
 import DealLines from '../ui/DealLines'
+import { BusySpinner } from '../ui/ModuleLoader'
 
 const quickCash = [1000, 2000, 5000]
 
@@ -284,8 +285,9 @@ export default function CheckoutModal({ onClose }) {
             <Stat label="Change" value={pkr(change)} />
           </div>
           {error && <p className="mt-3 text-sm font-bold text-red-500">{error}</p>}
-          <button type="button" onClick={charge} disabled={busy} className="mt-4 h-14 rounded-2xl bg-[#16a34a] text-base font-extrabold text-white disabled:opacity-60">
-            {method === 'later' ? `Pay later · ${pkr(totals.total)} due` : `Take payment · ${pkr(totals.total)}`}
+          <button type="button" onClick={charge} disabled={busy} className="mt-4 inline-flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#16a34a] text-base font-extrabold text-white disabled:opacity-60">
+            {busy ? <BusySpinner /> : null}
+            {method === 'later' ? `Place order · ${pkr(totals.total)} due` : `Complete · ${pkr(totals.total)}`}
           </button>
         </div>
       </div>

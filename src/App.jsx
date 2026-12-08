@@ -18,6 +18,7 @@ import SettingsPage from './pages/SettingsPage'
 import BranchDevicesPage from './pages/BranchDevicesPage'
 import CollectPayment from './components/orders/CollectPayment'
 import BootLoader from './components/ui/BootLoader'
+import { BusySpinner } from './components/ui/ModuleLoader'
 import PasswordField from './components/ui/PasswordField'
 
 function DeskNotice({ message }) {
@@ -148,8 +149,8 @@ function ShiftGate() {
           </label>
           <PasswordField value={password} onChange={(event) => setPassword(event.target.value)} required />
           {error && <p className="text-sm font-semibold text-red-600">{error}</p>}
-          <button type="submit" disabled={busy} className="h-12 w-full rounded-2xl bg-orange-500 text-sm font-extrabold text-white disabled:opacity-60">
-            {busy ? 'Signing in…' : 'Sign in'}
+          <button type="submit" disabled={busy} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-orange-500 text-sm font-extrabold text-white disabled:opacity-60">
+            {busy ? <><BusySpinner /> Sign in</> : 'Sign in'}
           </button>
         </form>
       </div>

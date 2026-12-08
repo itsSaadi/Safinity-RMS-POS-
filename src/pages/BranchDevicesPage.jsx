@@ -6,6 +6,7 @@ import { rememberPrintSettings } from '../printing/printSettings'
 import { listSystemPrinters } from '../printing/qz'
 import DeskHeader from '../components/layout/DeskHeader'
 import EmptyNote from '../components/EmptyNote'
+import ModuleLoader, { BusySpinner } from '../components/ui/ModuleLoader'
 
 function tempId() {
   return `tmp-${Math.random().toString(36).slice(2, 10)}`
@@ -276,9 +277,9 @@ export default function BranchDevicesPage() {
               type="button"
               disabled={!canEdit || loading || saving}
               onClick={save}
-              className="h-8 rounded-full bg-[#0f172a] px-3 text-xs font-bold text-white disabled:opacity-40"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#0f172a] px-3 text-xs font-bold text-white disabled:opacity-40"
             >
-              {saving ? 'Saving…' : 'Save settings'}
+              {saving ? <><BusySpinner /> Save settings</> : 'Save settings'}
             </button>
           </div>
         )}
@@ -289,7 +290,7 @@ export default function BranchDevicesPage() {
           Print settings are not available from the server yet. Your draft stays on this screen.
         </p>
       )}
-      {loading && <p className="mx-auto mt-3 max-w-5xl text-xs font-semibold text-[#64748b]">Loading devices…</p>}
+      {loading && <ModuleLoader variant="panel" size="md" label="Loading devices" className="mx-auto mt-3 max-w-5xl" />}
 
       {!loading && (
         <div className="mx-auto mt-3 flex max-w-5xl flex-col gap-3">
@@ -328,7 +329,14 @@ export default function BranchDevicesPage() {
                 <h2 className="text-sm font-semibold text-[#0f172a]">Devices</h2>
                 <p className="mt-0.5 text-[11px] text-[#64748b]">Map each POS terminal (MAC) to receipt and KOT printers.</p>
                 <p className="mt-1 text-[11px] font-semibold text-[#64748b]">
-                  {printersLoading ? 'Looking for printers on this computer…' : printerNote || `${printers.length} printer${printers.length === 1 ? '' : 's'} on this computer`}
+                  {printersLoading ? (
+                    <span className="inline-flex items-center gap-2">
+                      <ModuleLoader variant="inline" label="Looking for printers" />
+                      <span className="sr-only">Looking for printers</span>
+                    </span>
+                  ) : (
+                    printerNote || `${printers.length} printer${printers.length === 1 ? '' : 's'} on this computer`
+                  )}
                   <button type="button" onClick={loadPrinters} className="ml-2 font-bold text-[#0f172a]">Refresh printers</button>
                 </p>
               </div>

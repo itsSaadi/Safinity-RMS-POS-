@@ -5,6 +5,7 @@ import { usePos } from '../context/PosContext'
 import { elapsedLabel, lineMeta, orderLabel, prepLabel, typeLabel } from '../utils/format'
 import EmptyNote from '../components/EmptyNote'
 import DealLines from '../components/ui/DealLines'
+import ModuleLoader from '../components/ui/ModuleLoader'
 
 const columns = [
   {
@@ -148,10 +149,11 @@ export default function KitchenPage() {
           {/* <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-orange-500">Kitchen display</p> */}
           {/* <h1 className="font-display text-2xl leading-none">The pass</h1> */}
           <p className="mt-1 text-[11px] font-bold text-stone-500">
-            Ready moves the ticket across. Dispatch sends it out{ordersLoading ? ' · syncing…' : ''}
+            Ready moves the ticket across. Dispatch sends it out
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {ordersLoading ? <ModuleLoader variant="inline" tone="orange" label="Syncing kitchen" /> : null}
           <button
             type="button"
             onClick={() => loadOrders(undefined, undefined, { force: true }).catch(() => {})}

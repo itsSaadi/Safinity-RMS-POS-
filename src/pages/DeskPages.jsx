@@ -7,6 +7,7 @@ import { preparePrintWindow, printSalesReport } from '../utils/printInvoice'
 import DeskHeader from '../components/layout/DeskHeader'
 import EmptyNote from '../components/EmptyNote'
 import OpenShiftCard from '../components/OpenShiftCard'
+import ModuleLoader, { BusySpinner } from '../components/ui/ModuleLoader'
 
 function ymd(date) {
   return localYmd(date)
@@ -299,7 +300,7 @@ function Metric({ label, value, hint, emphasis, loading }) {
     <article className={`flex h-[84px] flex-col justify-between rounded-2xl border px-3.5 py-3 ${emphasis ? 'border-[#bbf7d0] bg-[#f0fdf4]' : 'border-[#e2e8f0] bg-white'}`}>
       <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#64748b]">{label}</p>
       {loading ? (
-        <span className="block h-5 w-24 rounded-full bg-[#f1f5f9]" />
+        <ModuleLoader variant="inline" tone="slate" className="justify-start" label={label} />
       ) : (
         <p className={`text-lg font-semibold leading-none tabular-nums ${emphasis ? 'text-[#166534]' : 'text-[#0f172a]'}`}>{value}</p>
       )}
@@ -335,7 +336,7 @@ function DataTable({ columns, rows, rowKey, empty, emptyEmoji = '📭', loading,
               <tr key={index} className="is-static">
                 {columns.map((column) => (
                   <td key={column.key} className={column.align === 'right' ? 'num' : ''}>
-                    <span className={`block h-3 rounded-full bg-[#f1f5f9] ${column.align === 'right' ? 'ml-auto w-14' : 'w-28 max-w-full'}`} />
+                    <span className={`block h-3 animate-pulse rounded-full bg-[#e2e8f0] ${column.align === 'right' ? 'ml-auto w-14' : 'w-28 max-w-full'}`} />
                   </td>
                 ))}
               </tr>
@@ -532,8 +533,8 @@ export function ExpensesPage() {
             <button type="button" onClick={closeForm} className="h-9 rounded-xl bg-[#f1f5f9] px-3 text-xs font-semibold text-[#334155]">
               Cancel
             </button>
-            <button type="submit" disabled={saving} className="h-9 rounded-xl bg-[#1e293b] px-3 text-xs font-semibold text-white disabled:opacity-60">
-              {saving ? 'Saving…' : editing ? 'Update' : 'Save'}
+            <button type="submit" disabled={saving} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1e293b] px-3 text-xs font-semibold text-white disabled:opacity-60">
+              {saving ? <><BusySpinner /> {editing ? 'Update' : 'Save'}</> : (editing ? 'Update' : 'Save')}
             </button>
           </div>
         </form>
@@ -678,7 +679,7 @@ function DrawerSheet({
             onClick={onPost}
             className="h-8 shrink-0 rounded-full bg-white px-3 text-xs font-bold text-[#0f172a] disabled:opacity-60"
           >
-            {busy ? 'Posting…' : postLabel}
+            {busy ? <span className="inline-flex items-center gap-1.5"><BusySpinner tone="ink" />{postLabel}</span> : postLabel}
           </button>
         )}
       </div>
@@ -779,7 +780,7 @@ function DayCashPage() {
         )}
       />
 
-      {loading && <p className="mt-3 text-xs font-semibold text-[#64748b]">Loading this shift…</p>}
+      {loading && <ModuleLoader variant="panel" size="md" label="Loading shift" className="mt-3" />}
       {!loading && error && <p className="mt-3 text-sm font-semibold text-[#be123c]">{error}</p>}
 
       {!loading && summary && (
@@ -914,7 +915,7 @@ function ShiftCashPage() {
         )}
       />
 
-      {loading && <p className="mt-3 text-xs font-semibold text-[#64748b]">Loading this shift…</p>}
+      {loading && <ModuleLoader variant="panel" size="md" label="Loading shift" className="mt-3" />}
       {!loading && error && <p className="mt-3 text-sm font-semibold text-[#be123c]">{error}</p>}
 
       {!loading && summary && (

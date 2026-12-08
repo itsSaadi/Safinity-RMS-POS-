@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { LogOut } from 'lucide-react'
 import { usePos } from '../context/PosContext'
+import { BusySpinner } from './ui/ModuleLoader'
 
 export default function LogoutButton({ size = 'md' }) {
   const { signOut, user } = usePos()
@@ -58,9 +59,9 @@ export default function LogoutButton({ size = 'md' }) {
                 type="button"
                 disabled={busy}
                 onClick={leave}
-                className="h-11 flex-1 rounded-2xl bg-[#be123c] text-sm font-semibold text-white disabled:opacity-60"
+                className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-2xl bg-[#be123c] text-sm font-semibold text-white disabled:opacity-60"
               >
-                {busy ? 'Signing out…' : 'Log out'}
+                {busy ? <><BusySpinner /> Log out</> : 'Log out'}
               </button>
             </div>
           </div>

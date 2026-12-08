@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { usePos } from '../context/PosContext'
 import { numericText } from '../utils/format'
+import { BusySpinner } from './ui/ModuleLoader'
 
 export default function OpenShiftCard() {
   const { user, openShift, refreshShift, toast } = usePos()
@@ -71,17 +72,17 @@ export default function OpenShiftCard() {
       <button
         type="submit"
         disabled={busy}
-        className="mt-4 h-11 w-full rounded-2xl bg-[#0f172a] text-sm font-bold text-white disabled:opacity-40"
+        className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-2xl bg-[#0f172a] text-sm font-bold text-white disabled:opacity-40"
       >
-        {busy ? 'Opening…' : 'Open shift'}
+        {busy ? <span className="inline-flex items-center justify-center gap-2"><BusySpinner /> Open shift</span> : 'Open shift'}
       </button>
       <button
         type="button"
         onClick={checkAgain}
         disabled={checking}
-        className="mt-2 h-9 w-full text-xs font-semibold text-[#64748b] disabled:opacity-50"
+        className="mt-2 inline-flex h-9 w-full items-center justify-center gap-2 text-xs font-semibold text-[#64748b] disabled:opacity-50"
       >
-        {checking ? 'Checking…' : 'Check again'}
+        {checking ? <><BusySpinner tone="slate" /> Check again</> : 'Check again'}
       </button>
     </form>
   )

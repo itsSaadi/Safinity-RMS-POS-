@@ -8,6 +8,7 @@ import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../printing/pri
 import { usesQzTray } from '../printing/printSettings'
 import { BranchClosed, useBranchGate } from '../components/BranchHours'
 import OpenShiftCard from '../components/OpenShiftCard'
+import ModuleLoader from '../components/ui/ModuleLoader'
 import CategoryChips from './CategoryChips'
 import LightDialogs from './dialogs'
 import { buildLine, needsChoices } from './line'
@@ -102,12 +103,7 @@ export default function LightCounter() {
               </div>
               <div className="mt-2 min-h-0 flex-1 overflow-y-auto pr-1">
                 {menuLoading ? (
-                  <div className="grid h-full min-h-[240px] place-items-center rounded-[var(--pos-radius)] border border-dashed border-[var(--pos-border)] bg-white/70">
-                    <div className="text-center">
-                      <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-[var(--pos-accent)] border-t-transparent" />
-                      <p className="mt-3 text-sm font-semibold text-[var(--pos-muted)]">Loading menu…</p>
-                    </div>
-                  </div>
+                  <ModuleLoader variant="panel" size="lg" bordered className="h-full min-h-[240px]" label="Loading menu" />
                 ) : (
                   <ProductGrid products={visible} onAdd={addProduct} />
                 )}
