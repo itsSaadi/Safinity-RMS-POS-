@@ -20,6 +20,10 @@ export function can(user, permission) {
   return Boolean(user.permissions?.includes(permission))
 }
 
+export function isBranchManager(user) {
+  return String(user?.baseRoleKey || '').toUpperCase() === 'BRANCH_MANAGER'
+}
+
 /** Counter staff. Restaurant admins and super admins keep full date filters. */
 export function isCashier(user) {
   if (!user) return false

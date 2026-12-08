@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ChevronDown, CreditCard, LayoutGrid, Pencil, Rows3, Search } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { channelFromOrderCode, fetchOrdersInRange, isClosedOnToday, isPackedOrder, mapOrder } from '../api'
+import { channelFromOrderCode, fetchOrdersInRange, isBranchManager, isClosedOnToday, isPackedOrder, mapOrder } from '../api'
 import { usePos } from '../context/PosContext'
 import { formatTime, itemsLabel, localDayEnd, localDayStart, orderLabel, pkr, prepLabel, sameDay, typeLabel } from '../utils/format'
 import Badge from '../components/ui/Badge'
@@ -99,6 +99,7 @@ export default function OrdersPage({ source = 'today' }) {
   const { orders, history, orderTypes, loadOrders, ordersLoading, branchId, user, setPrepStatus, startCollect, startEditOrder, canEditOrder, offline } = usePos()
   const navigate = useNavigate()
   const readOnly = source === 'history'
+  const deskActions = readOnly && isBranchManager(user)
   const preps = readOnly ? historyPreps : todayPreps
   const [mode, setMode] = useState('cards')
   const [query, setQuery] = useState('')
@@ -112,7 +113,12 @@ export default function OrdersPage({ source = 'today' }) {
   const [rangeError, setRangeError] = useState('')
   const [active, setActive] = useState(null)
   const pool = useMemo(() => {
-    if (readOnly) return ranged ?? history
+    if (readOnly) {
+      const sourceRows = ranged ?? history
+      if (!ranged) return history
+      const fresh = new Map(history.map((order) => [order.id, order]))
+      return sourceRows.map((order) => fresh.get(order.id) || order)
+    }
     const open = orders.filter((order) => !isClosedOnToday(order))
     if (!offline) return open
     const seen = new Set(open.map((order) => order.id))
@@ -187,13 +193,13 @@ export default function OrdersPage({ source = 'today' }) {
   }, [pool, query, type, payment, prep, from, to, readOnly])
 
   const setStatus = (order, next) => {
-    if (readOnly || !next || flowStatus(next) === flowStatus(order.prepStatus)) return
+    if ((readOnly && !deskActions) || !next || flowStatus(next) === flowStatus(order.prepStatus)) return
     setPrepStatus(order.id, next)
   }
 
   const pay = (order) => {
-    if (readOnly) return
-    startCollect(order.id)
+    if (readOnly && !deskActions) return
+    startCollect(order.id, order)
     navigate('/')
   }
 
@@ -293,6 +299,7 @@ export default function OrdersPage({ source = 'today' }) {
                   key={order.id}
                   order={order}
                   readOnly={readOnly}
+                  deskActions={deskActions}
                   canEdit={!readOnly && canEditOrder(order)}
                   onOpen={() => setActive(order)}
                   onStatus={(next) => setStatus(order, next)}
@@ -314,7 +321,8 @@ export default function OrdersPage({ source = 'today' }) {
               </thead>
               <tbody>
                 {filtered.map((order) => {
-                  const canPay = !readOnly && order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled'
+                  const canAct = !readOnly || deskActions
+                  const canPay = canAct && order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled'
                   const showEdit = !readOnly && canEditOrder(order)
                   return (
                     <tr key={order.id}>
@@ -333,7 +341,7 @@ export default function OrdersPage({ source = 'today' }) {
                       <td className="px-4 py-3"><Badge tone={order.paymentStatus}>{order.paymentStatus}</Badge></td>
                       <td className="px-4 py-3"><Badge tone={order.prepStatus}>{prepLabel(order.prepStatus)}</Badge></td>
                       <td className="px-4 py-3">
-                        {readOnly ? (
+                        {!canAct ? (
                           <PrintInvoiceMenu order={order} buttonClassName="grid h-9 w-9 place-items-center rounded-xl bg-[#e0f2fe] text-[#0369a1]" />
                         ) : (
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -375,6 +383,8 @@ export default function OrdersPage({ source = 'today' }) {
           <OrderDrawer
             order={pool.find((item) => item.id === active.id) || active}
             readOnly={readOnly}
+            deskActions={deskActions}
+            onStatus={(next) => setStatus(pool.find((item) => item.id === active.id) || active, next)}
             onClose={() => setActive(null)}
           />
         )}
@@ -383,9 +393,10 @@ export default function OrdersPage({ source = 'today' }) {
   )
 }
 
-function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, canEdit }) {
+function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, deskActions, canEdit }) {
   const { productById } = usePos()
-  const canPay = !readOnly && order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled'
+  const canAct = !readOnly || deskActions
+  const canPay = canAct && order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled'
   const items = order.items || []
   const tone = toneFor(order.prepStatus)
 
@@ -404,7 +415,7 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, canEdit }
         <div className="mt-1.5 flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap gap-1">
             <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${order.paymentStatus === 'paid' ? 'bg-[#16a34a] text-white' : 'bg-white/70'}`}>{order.paymentStatus}</span>
-            {readOnly ? <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{prepLabel(order.prepStatus)}</span> : null}
+            {!canAct ? <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{prepLabel(order.prepStatus)}</span> : null}
             <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{typeLabel(order.type)}</span>
             {order.source ? <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{order.source}</span> : null}
           </div>
@@ -445,7 +456,7 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, canEdit }
         {order.syncError ? ` · ${order.syncError}` : ''}
       </p>
 
-      {readOnly ? (
+      {!canAct ? (
         <div className="flex items-center justify-end border-t border-[#e8eef6] bg-white px-2 py-1.5">
           <PrintInvoiceMenu order={order} buttonClassName="grid h-8 w-8 place-items-center rounded-full border border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1]" />
         </div>

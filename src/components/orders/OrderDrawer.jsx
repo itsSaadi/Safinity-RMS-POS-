@@ -8,7 +8,7 @@ import EmptyNote from '../EmptyNote'
 import DealLines from '../ui/DealLines'
 import PrintInvoiceMenu from './PrintInvoiceMenu'
 
-export default function OrderDrawer({ order, onClose, readOnly = false }) {
+export default function OrderDrawer({ order, onClose, readOnly = false, deskActions = false, onStatus }) {
   const { startCollect, cancelOrder, can, startEditOrder, canEditOrder, productById } = usePos()
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
@@ -79,6 +79,21 @@ export default function OrderDrawer({ order, onClose, readOnly = false }) {
             <span className="text-lg font-extrabold leading-none text-[#0f172a]">{pkr(order.amount)}</span>
           </div>
           {order.balance > 0 && <p className="text-xs font-bold text-[#b45309]">Balance {pkr(order.balance)}</p>}
+          {deskActions && order.prepStatus !== 'cancelled' && (
+            <label className="block text-[10px] font-bold uppercase tracking-wide text-[#64748b]">
+              Status
+              <select
+                value={historyStatus(order.prepStatus)}
+                onChange={(event) => onStatus?.(event.target.value)}
+                aria-label="Change status"
+                className="mt-1 h-9 w-full rounded-xl border border-[#e2e8f0] bg-white px-2 text-xs font-semibold normal-case tracking-normal text-[#0f172a] outline-none"
+              >
+                <option value="received">Received</option>
+                <option value="preparing">Preparing</option>
+                <option value="dispatched">Dispatched</option>
+              </select>
+            </label>
+          )}
           <div className="grid grid-cols-2 gap-1.5">
             <PrintInvoiceMenu
               order={order}
@@ -101,11 +116,11 @@ export default function OrderDrawer({ order, onClose, readOnly = false }) {
                 Edit order
               </button>
             )}
-            {!readOnly && order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled' && (
+            {(!readOnly || deskActions) && order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled' && (
               <button
                 type="button"
                 onClick={() => {
-                  startCollect(order.id)
+                  startCollect(order.id, order)
                   onClose()
                   navigate('/')
                 }}
@@ -129,6 +144,13 @@ export default function OrderDrawer({ order, onClose, readOnly = false }) {
       </motion.aside>
     </div>
   )
+}
+
+function historyStatus(status) {
+  const key = String(status || '').toLowerCase()
+  if (key === 'preparing' || key === 'ready') return 'preparing'
+  if (key === 'dispatched') return 'dispatched'
+  return 'received'
 }
 
 function Meta({ label, value, strong = false }) {

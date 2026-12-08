@@ -1538,7 +1538,10 @@ export function PosProvider({ children }) {
     }
   }
 
-  const startCollect = (orderId) => setCollectingId(orderId)
+  const startCollect = (orderId, snapshot) => {
+    if (snapshot?.id) upsertOrder(snapshot)
+    setCollectingId(orderId)
+  }
   const cancelCollect = () => setCollectingId(null)
 
   const settleOrder = async (orderId, payment = {}) => {
