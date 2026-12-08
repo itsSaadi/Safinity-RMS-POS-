@@ -15,6 +15,7 @@ import MorePage from './pages/MorePage'
 import RidersPage from './pages/PeoplePages'
 import { CashPage, ExpensesPage, StatsPage } from './pages/DeskPages'
 import SettingsPage from './pages/SettingsPage'
+import BranchDevicesPage from './pages/BranchDevicesPage'
 import CollectPayment from './components/orders/CollectPayment'
 import BootLoader from './components/ui/BootLoader'
 import PasswordField from './components/ui/PasswordField'
@@ -125,6 +126,7 @@ function ShiftGate() {
             <Route path="stats" element={<Permit permission="report:read"><StatsPage /></Permit>} />
             <Route path="expenses" element={<Permit permission="expense:read"><ExpensesPage /></Permit>} />
             <Route path="cash" element={<Permit permission="cash_closing:read"><CashPage /></Permit>} />
+            <Route path="devices" element={<Permit permission="branch:read"><BranchDevicesPage /></Permit>} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

@@ -3,6 +3,7 @@ import { printInvoice } from '../utils/printInvoice'
 import { planKotJobs } from './kotPlan'
 import { kotTicketHtml } from './kotTemplate'
 import { customerReceiptHtml } from './receiptTemplate'
+import { stickerLabelHtml } from './stickerTemplate'
 import {
   deviceForTerminal,
   readStoredMac,
@@ -121,6 +122,23 @@ async function printWithQz(order, settings, ctx) {
     })
   }
 
+  if (settings.stickerPrinting) {
+    const stickerPrinter = device.customerReceiptPrinter || device.masterKotPrinter
+    if (!stickerPrinter) notes.push('No printer for stickers')
+    else {
+      for (const item of order.items || []) {
+        jobs.push({
+          printer: stickerPrinter,
+          html: stickerLabelHtml({
+            shopName: shopName(ctx),
+            orderNumber: orderLabel(order),
+            item,
+          }),
+        })
+      }
+    }
+  }
+
   if (!jobs.length) throw new Error(notes[0] || 'No printers configured for this terminal')
 
   const results = await sendJobs(qz, jobs, settings.printMultiplePrinters)
@@ -143,9 +161,6 @@ export function printPlacedOrder(order, ctx = {}) {
       return
     }
     if (target) target.close()
-    if (settings.stickerPrinting) {
-      console.warn('[print] Sticker printing is on, and this counter has no sticker layout')
-    }
     await printWithQz(detailed, settings, ctx)
   })()
   return run.catch((error) => {

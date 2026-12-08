@@ -6,7 +6,6 @@ import { employee, restaurant } from '../../data/catalog'
 import { notifications } from '../../data/seed'
 import BranchHours from '../BranchHours'
 import BranchLogo from '../BranchLogo'
-import LogoutButton from '../LogoutButton'
 import OfflineToggle from '../OfflineToggle'
 import { usePos } from '../../context/PosContext'
 import { useLayout } from '../../layoutPref'
@@ -19,7 +18,7 @@ const links = [
   { to: '/more', label: 'More', icon: LayoutGrid },
 ]
 
-const morePaths = ['/more', '/history', '/riders', '/stats', '/expenses', '/cash', '/settings']
+const morePaths = ['/more', '/history', '/riders', '/stats', '/expenses', '/cash', '/devices', '/settings']
 
 function linkActive(path, link) {
   if (link.to === '/more') return morePaths.includes(path)
@@ -109,7 +108,6 @@ export default function TopBar() {
         <IconButton light={lightBar} label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={toggleFull}>
           {full ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
         </IconButton>
-        <LogoutButton size="sm" />
         <button type="button" onClick={() => setOpen(open === 'profile' ? null : 'profile')} className={`ml-1 flex items-center gap-2 rounded-full py-1 pl-1 pr-3 ${lightBar ? 'border border-line bg-white' : 'bg-white/8'}`}>
           <span className="grid h-9 w-9 place-items-center rounded-full bg-orange-500 text-sm font-bold">{initials}</span>
           <span className="hidden text-left leading-tight sm:block">

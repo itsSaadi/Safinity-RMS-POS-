@@ -137,3 +137,15 @@ export function watchPrintSettings(read) {
 export function blankPrintSettings() {
   return { ...emptySettings, devices: [] }
 }
+
+/** Keep a saved branch config in memory so the next ticket uses it. */
+export function rememberPrintSettings(settings) {
+  const next = normalizePrintSettings(settings)
+  const mac = overlay?.mac || readStoredMac()
+  overlay = {
+    settings: next,
+    device: resolveDeviceByMac(next, mac),
+    mac,
+  }
+  return overlay
+}

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Pencil, Plus, Printer, Trash2 } from 'lucide-react'
-import { asList, createExpense, deleteExpense, fetchCashClosingSummary, fetchExpenses, fetchMenuConsumed, fetchSalesReport, getStoredRead, isCashier, postCashClosing, setCashOpeningFloat, setStoredRead, updateExpense } from '../api'
+import { asList, createExpense, deleteExpense, fetchCashClosingSummary, fetchExpenses, fetchMenuConsumed, fetchSalesReport, fetchShiftCloseSummary, getStoredRead, isCashier, postCashClosing, setCashOpeningFloat, setStoredRead, updateExpense } from '../api'
 import { usePos } from '../context/PosContext'
 import { APP_TIME_ZONE, localDateOnly, localYmd, numericText, pkr, typeLabel } from '../utils/format'
 import { preparePrintWindow, printSalesReport } from '../utils/printInvoice'
 import DeskHeader from '../components/layout/DeskHeader'
+import OpenShiftCard from '../components/OpenShiftCard'
 
 function ymd(date) {
   return localYmd(date)
@@ -584,7 +585,100 @@ function mapExpense(row) {
 const notes = [5000, 1000, 500, 100, 50, 20, 10]
 const emptyCounts = () => Object.fromEntries(notes.map((note) => [note, '']))
 
-export function CashPage() {
+function DrawerSheet({
+  summary,
+  closed,
+  canCreate,
+  counts,
+  setCounts,
+  notesText,
+  setNotesText,
+  counted,
+  variance,
+  tone,
+  busy,
+  onPost,
+  postLabel,
+  opening,
+  meta,
+}) {
+  return (
+    <div className="mx-auto mt-3 flex w-full max-w-5xl flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <p className="min-w-0 shrink truncate text-[11px] font-semibold text-[#64748b]">{meta}</p>
+        {closed && <span className="shrink-0 rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-bold uppercase text-[#047857]">Closed</span>}
+        {closed && summary.closing?.postedByName && (
+          <span className="ml-auto shrink-0 truncate text-[11px] text-[#94a3b8]">Posted by {summary.closing.postedByName}</span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-4 gap-2">
+        <Stat label="Opening">{opening}</Stat>
+        <Stat label="Cash sales" value={pkr(summary.cashSales)} />
+        <Stat label="Expenses" value={pkr(summary.cashExpenses)} />
+        <Stat label="Expected" value={pkr(summary.expected)} />
+      </div>
+
+      <section className="grid grid-cols-2 gap-x-8 rounded-2xl border border-[#e2e8f0] bg-white px-4">
+        {[notes.slice(0, 4), notes.slice(4)].map((column) => (
+          <div key={column[0]}>
+            {column.map((note) => {
+              const qty = Number(counts[note]) || 0
+              return (
+                <label key={note} className="flex items-center gap-3 border-b border-[#f1f5f9] py-1.5 last:border-0">
+                  <span className="w-14 shrink-0 text-sm font-bold tabular-nums text-[#0f172a]">{note.toLocaleString('en-PK')}</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    disabled={closed || !canCreate}
+                    value={counts[note]}
+                    placeholder="0"
+                    aria-label={`${note} notes`}
+                    onChange={(event) => setCounts((current) => ({ ...current, [note]: numericText(event.target.value, { decimal: false }) }))}
+                    className="h-7 w-16 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] text-center text-sm font-semibold text-[#0f172a] outline-none disabled:opacity-60"
+                  />
+                  <span className="ml-auto text-xs font-semibold tabular-nums text-[#64748b]">{pkr(note * qty)}</span>
+                </label>
+              )
+            })}
+          </div>
+        ))}
+      </section>
+
+      <div className="flex items-center gap-2 rounded-2xl bg-[#0f172a] px-3 py-2 text-white">
+        {!closed ? (
+          <input
+            value={notesText}
+            disabled={!canCreate}
+            onChange={(event) => setNotesText(event.target.value)}
+            placeholder="Note, optional"
+            className="h-8 min-w-0 flex-1 rounded-lg bg-white/10 px-2.5 text-xs font-semibold text-white outline-none placeholder:text-white/40"
+          />
+        ) : (
+          <p className="min-w-0 flex-1 truncate text-xs text-white/70">{notesText || 'No note'}</p>
+        )}
+        <div className="shrink-0 text-right">
+          <p className="text-[10px] font-bold uppercase tracking-wide text-white/60">Counted {pkr(counted)}</p>
+          <p className={`text-sm font-bold leading-none ${tone}`}>
+            {variance === 0 ? 'Balanced' : `${variance < 0 ? 'Short' : 'Over'} ${pkr(Math.abs(variance))}`}
+          </p>
+        </div>
+        {!closed && canCreate && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onPost}
+            className="h-8 shrink-0 rounded-full bg-white px-3 text-xs font-bold text-[#0f172a] disabled:opacity-60"
+          >
+            {busy ? 'Posting…' : postLabel}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function DayCashPage() {
   const { toast, branchId, can } = usePos()
   const canCreate = can('cash_closing:create')
   const [summary, setSummary] = useState(null)
@@ -681,106 +775,167 @@ export function CashPage() {
       {!loading && error && <p className="mt-3 text-sm font-semibold text-[#be123c]">{error}</p>}
 
       {!loading && summary && (
-        <div className="mx-auto mt-3 flex w-full max-w-5xl flex-col gap-2">
-          <div className="flex items-center gap-2">
-            <p className="min-w-0 shrink truncate text-[11px] font-semibold text-[#64748b]">
-              {summary.businessDate}
-              {summary.shift?.openingTime ? ` · ${summary.shift.openingTime}–${summary.shift.closingTime}` : ''}
-            </p>
-            {closed && <span className="shrink-0 rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-bold uppercase text-[#047857]">Closed</span>}
-            {closed && summary.closing?.postedByName && (
-              <span className="ml-auto shrink-0 truncate text-[11px] text-[#94a3b8]">Posted by {summary.closing.postedByName}</span>
-            )}
-          </div>
-
-          <div className="grid grid-cols-4 gap-2">
-            <Stat label="Opening">
-              {canCreate && !closed ? (
-                <div className="mt-0.5 flex items-center gap-1">
-                  <input
-                    value={floatDraft}
-                    inputMode="decimal"
-                    aria-label="Opening float"
-                    onChange={(event) => setFloatDraft(numericText(event.target.value))}
-                    className="h-6 min-w-0 flex-1 bg-transparent text-sm font-bold tabular-nums text-[#0f172a] outline-none"
-                  />
-                  <button
-                    type="button"
-                    disabled={!floatDirty || busy}
-                    onClick={saveFloat}
-                    className="h-6 shrink-0 rounded-full bg-[#0f172a] px-2 text-[10px] font-bold text-white disabled:opacity-30"
-                  >
-                    Save
-                  </button>
-                </div>
-              ) : (
-                <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-[#0f172a]">{pkr(summary.openingFloat)}</p>
-              )}
-            </Stat>
-            <Stat label="Cash sales" value={pkr(summary.cashSales)} />
-            <Stat label="Expenses" value={pkr(summary.cashExpenses)} />
-            <Stat label="Expected" value={pkr(expected)} />
-          </div>
-
-          <section className="grid grid-cols-2 gap-x-8 rounded-2xl border border-[#e2e8f0] bg-white px-4">
-            {[notes.slice(0, 4), notes.slice(4)].map((column) => (
-              <div key={column[0]}>
-                {column.map((note) => {
-                  const qty = Number(counts[note]) || 0
-                  return (
-                    <label key={note} className="flex items-center gap-3 border-b border-[#f1f5f9] py-1.5 last:border-0">
-                      <span className="w-14 shrink-0 text-sm font-bold tabular-nums text-[#0f172a]">{note.toLocaleString('en-PK')}</span>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        disabled={closed || !canCreate}
-                        value={counts[note]}
-                        placeholder="0"
-                        aria-label={`${note} notes`}
-                        onChange={(event) => setCounts((current) => ({ ...current, [note]: numericText(event.target.value, { decimal: false }) }))}
-                        className="h-7 w-16 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] text-center text-sm font-semibold text-[#0f172a] outline-none disabled:opacity-60"
-                      />
-                      <span className="ml-auto text-xs font-semibold tabular-nums text-[#64748b]">{pkr(note * qty)}</span>
-                    </label>
-                  )
-                })}
-              </div>
-            ))}
-          </section>
-
-          <div className="flex items-center gap-2 rounded-2xl bg-[#0f172a] px-3 py-2 text-white">
-            {!closed ? (
+        <DrawerSheet
+          summary={{ ...summary, expected }}
+          closed={closed}
+          canCreate={canCreate}
+          counts={counts}
+          setCounts={setCounts}
+          notesText={notesText}
+          setNotesText={setNotesText}
+          counted={counted}
+          variance={variance}
+          tone={tone}
+          busy={busy}
+          onPost={post}
+          postLabel="Post closing"
+          meta={`${summary.businessDate || ''}${summary.shift?.openingTime ? ` · ${summary.shift.openingTime}–${summary.shift.closingTime}` : ''}`}
+          opening={canCreate && !closed ? (
+            <div className="mt-0.5 flex items-center gap-1">
               <input
-                value={notesText}
-                disabled={!canCreate}
-                onChange={(event) => setNotesText(event.target.value)}
-                placeholder="Note, optional"
-                className="h-8 min-w-0 flex-1 rounded-lg bg-white/10 px-2.5 text-xs font-semibold text-white outline-none placeholder:text-white/40"
+                value={floatDraft}
+                inputMode="decimal"
+                aria-label="Opening float"
+                onChange={(event) => setFloatDraft(numericText(event.target.value))}
+                className="h-6 min-w-0 flex-1 bg-transparent text-sm font-bold tabular-nums text-[#0f172a] outline-none"
               />
-            ) : (
-              <p className="min-w-0 flex-1 truncate text-xs text-white/70">{notesText || 'No note'}</p>
-            )}
-            <div className="shrink-0 text-right">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-white/60">Counted {pkr(counted)}</p>
-              <p className={`text-sm font-bold leading-none ${tone}`}>
-                {variance === 0 ? 'Balanced' : `${variance < 0 ? 'Short' : 'Over'} ${pkr(Math.abs(variance))}`}
-              </p>
-            </div>
-            {!closed && canCreate && (
               <button
                 type="button"
-                disabled={busy}
-                onClick={post}
-                className="h-8 shrink-0 rounded-full bg-white px-3 text-xs font-bold text-[#0f172a] disabled:opacity-60"
+                disabled={!floatDirty || busy}
+                onClick={saveFloat}
+                className="h-6 shrink-0 rounded-full bg-[#0f172a] px-2 text-[10px] font-bold text-white disabled:opacity-30"
               >
-                {busy ? 'Posting…' : 'Post closing'}
+                Save
               </button>
-            )}
-          </div>
-        </div>
+            </div>
+          ) : (
+            <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-[#0f172a]">{pkr(summary.openingFloat)}</p>
+          )}
+        />
       )}
     </div>
   )
+}
+
+function shiftId(shift) {
+  return String(shift?.id || shift?._id || '')
+}
+
+function ShiftCashPage() {
+  const { toast, can, currentShift, closeShift } = usePos()
+  const canCreate = can('cash_closing:create') || can('order:create')
+  const id = shiftId(currentShift)
+  const [summary, setSummary] = useState(null)
+  const [loading, setLoading] = useState(Boolean(id))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [counts, setCounts] = useState(emptyCounts)
+  const [notesText, setNotesText] = useState('')
+
+  const load = () => {
+    if (!id) {
+      setLoading(false)
+      setSummary(null)
+      return
+    }
+    setLoading(true)
+    setError('')
+    fetchShiftCloseSummary(id)
+      .then((row) => {
+        setSummary({
+          businessDate: row?.shift?.businessDate || currentShift?.businessDate || '',
+          openingFloat: row?.openingFloat,
+          cashSales: row?.cashSales,
+          cashExpenses: row?.cashExpenses,
+          expected: row?.expected,
+          openedByName: row?.shift?.openedByName || currentShift?.openedByName || '',
+        })
+        setCounts(emptyCounts())
+      })
+      .catch((err) => {
+        setSummary(null)
+        setError(err.message || 'Could not load the shift')
+      })
+      .finally(() => setLoading(false))
+  }
+
+  useEffect(() => { load() }, [id])
+
+  const expected = Number(summary?.expected) || 0
+  const counted = notes.reduce((sum, note) => sum + note * (Number(counts[note]) || 0), 0)
+  const variance = counted - expected
+  const tone = variance === 0 ? 'text-[#86efac]' : variance < 0 ? 'text-[#fda4af]' : 'text-[#fcd34d]'
+
+  const post = async () => {
+    if (!canCreate || busy || !id) return
+    setBusy(true)
+    try {
+      await closeShift({
+        denominations: notes.map((value) => ({ value, count: Number(counts[value]) || 0 })),
+        notes: notesText.trim(),
+      })
+      toast('Shift closed')
+    } catch (err) {
+      toast(err.message || 'Could not close the shift', 'bad')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!id) {
+    return (
+      <div className="flex h-full flex-col overflow-hidden px-4 py-3 md:px-8">
+        <DeskHeader compact kicker="More" title="Open shift" />
+        <div className="grid min-h-0 flex-1 place-items-center">
+          <OpenShiftCard />
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex h-full flex-col overflow-hidden px-4 py-3 md:px-8">
+      <DeskHeader
+        compact
+        kicker="More"
+        title="Close shift"
+        action={(
+          <button type="button" onClick={load} className="h-8 rounded-full border border-[#e2e8f0] bg-white px-3 text-xs font-semibold text-[#334155]">
+            Refresh
+          </button>
+        )}
+      />
+
+      {loading && <p className="mt-3 text-xs font-semibold text-[#64748b]">Loading this shift…</p>}
+      {!loading && error && <p className="mt-3 text-sm font-semibold text-[#be123c]">{error}</p>}
+
+      {!loading && summary && (
+        <DrawerSheet
+          summary={{ ...summary, expected }}
+          closed={false}
+          canCreate={canCreate}
+          counts={counts}
+          setCounts={setCounts}
+          notesText={notesText}
+          setNotesText={setNotesText}
+          counted={counted}
+          variance={variance}
+          tone={tone}
+          busy={busy}
+          onPost={post}
+          postLabel="Close shift"
+          meta={[summary.businessDate, summary.openedByName ? `Opened by ${summary.openedByName}` : ''].filter(Boolean).join(' · ')}
+          opening={<p className="mt-0.5 truncate text-sm font-bold tabular-nums text-[#0f172a]">{pkr(summary.openingFloat)}</p>}
+        />
+      )}
+    </div>
+  )
+}
+
+export function CashPage() {
+  const { shiftRequired } = usePos()
+  if (shiftRequired) return <ShiftCashPage />
+  return <DayCashPage />
 }
 
 function Stat({ label, value, children }) {

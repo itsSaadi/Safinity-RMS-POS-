@@ -7,6 +7,7 @@ import { preparePrintWindow, printInvoice } from '../utils/printInvoice'
 import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../printing/printOrder'
 import { usesQzTray } from '../printing/printSettings'
 import { BranchClosed, useBranchGate } from '../components/BranchHours'
+import OpenShiftCard from '../components/OpenShiftCard'
 import CategoryChips from './CategoryChips'
 import LightDialogs from './dialogs'
 import { buildLine, needsChoices } from './line'
@@ -18,7 +19,7 @@ import TopBar from './TopBar'
 
 export default function LightCounter() {
   const navigate = useNavigate()
-  const { products, productById, addLine, updateLine, toast, cart, saveEditedOrder, cancelEditOrder, menuLoading, placeOrder, user, branchLabel } = usePos()
+  const { products, productById, addLine, updateLine, toast, cart, saveEditedOrder, cancelEditOrder, menuLoading, placeOrder, user, branchLabel, shiftRequired, currentShift } = usePos()
   const payingLater = useRef(false)
   const [category, setCategory] = useState('all')
   const [query, setQuery] = useState('')
@@ -77,13 +78,17 @@ export default function LightCounter() {
     <div className="pos-light flex h-dvh min-h-0 flex-col">
       <TopBar
         onBack={() => navigate('/more')}
-        onNew={() => (cart.lines.length ? openDialog('clear') : toast('The ticket is already empty'))}
         onOrders={() => navigate('/orders')}
         onKitchen={() => navigate('/kitchen')}
         onMore={() => navigate('/more')}
         onBell={() => openDialog('bell')}
       />
       <OfflineBar />
+      {shiftRequired && !currentShift ? (
+        <div className="grid min-h-0 flex-1 place-items-center px-4">
+          <OpenShiftCard />
+        </div>
+      ) : (
       <div className="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-3 lg:flex-row">
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
           {branchGate.closed ? (
@@ -205,6 +210,7 @@ export default function LightCounter() {
           }}
         />
       </div>
+      )}
       <LightDialogs
         dialog={dialog}
         close={close}

@@ -16,6 +16,7 @@ import {
   createOrder,
   fetchBranches,
   fetchCatalog,
+  fetchCurrentShift,
   fetchCustomers,
   fetchDeliveryCharges,
   fetchMe,
@@ -34,6 +35,8 @@ import {
   hasSession,
   login,
   logout,
+  openCashierShift as openCashierShiftApi,
+  closeCashierShift as closeCashierShiftApi,
   mapCatalog,
   mapDeliveryCharges,
   mapOrder,
@@ -69,9 +72,20 @@ import { watchPrintSettings } from '../printing/printSettings'
 
 const PosContext = createContext(null)
 
+function shiftRecordId(shift) {
+  const id = shift?.id || shift?._id
+  return id ? String(id) : ''
+}
+
+function initialShiftSnapshot() {
+  const branch = getStoredUser()?.branch
+  if (!branch?.isShift) return { isShift: false, currentShift: null }
+  return { isShift: true, currentShift: branch.currentShift || null }
+}
+
 const emptyCart = {
   lines: [],
-  orderType: 'DINE_IN',
+  orderType: 'TAKE_AWAY',
   paymentTypeId: '',
   tableId: '',
   waiterId: '',
@@ -104,11 +118,14 @@ const fallbackOrderTypes = mapRestaurantOrderTypes([
 function readCart() {
   const stored = getStoredCart()
   if (!stored || typeof stored !== 'object') return emptyCart
+  const lines = Array.isArray(stored.lines) ? stored.lines : []
   return {
     ...emptyCart,
     ...stored,
-    orderType: normalizeOrderTypeCode(stored.orderType || emptyCart.orderType),
-    lines: Array.isArray(stored.lines) ? stored.lines : [],
+    orderType: lines.length
+      ? normalizeOrderTypeCode(stored.orderType || emptyCart.orderType)
+      : emptyCart.orderType,
+    lines,
   }
 }
 
@@ -207,6 +224,7 @@ export function PosProvider({ children }) {
   const seedBranches = useRef(getStoredBranches())
   const [theme, setTheme] = useState('light')
   const [user, setUser] = useState(() => getStoredUser())
+  const [branchShift, setBranchShift] = useState(initialShiftSnapshot)
   const [booting, setBooting] = useState(() => hasSession() && !getStoredUser())
   const [deskError, setDeskError] = useState('')
   const [branches, setBranches] = useState(() => seedBranches.current?.list || [])
@@ -500,6 +518,106 @@ export function PosProvider({ children }) {
       setLookupsLoading(false)
     }
   }
+
+  const shiftStamp = useRef(0)
+
+  const commitShift = (snapshot, selectedBranchId = branchId) => {
+    shiftStamp.current += 1
+    const next = {
+      isShift: Boolean(snapshot?.isShift),
+      currentShift: snapshot?.currentShift || null,
+    }
+    setBranchShift(next)
+    setUser((person) => {
+      if (!person?.branch) return person
+      if (person.branch.id && selectedBranchId && String(person.branch.id) !== String(selectedBranchId)) return person
+      const sameFlag = Boolean(person.branch.isShift) === next.isShift
+      const sameId = shiftRecordId(person.branch.currentShift) === shiftRecordId(next.currentShift)
+      if (sameFlag && sameId) return person
+      const updated = {
+        ...person,
+        branch: {
+          ...person.branch,
+          isShift: next.isShift,
+          currentShift: next.currentShift,
+          ...(snapshot?.cashOpeningFloat != null ? { cashOpeningFloat: snapshot.cashOpeningFloat } : {}),
+        },
+      }
+      rememberUser(updated)
+      return updated
+    })
+    return next
+  }
+
+  const refreshShift = async () => {
+    if (!branchId || !user) return branchShift
+    if (!can(user, 'cash_closing:read') && !can(user, 'order:create')) return branchShift
+    const data = await fetchCurrentShift(branchId)
+    return commitShift({
+      isShift: Boolean(data?.isShift),
+      currentShift: data?.currentShift || null,
+    })
+  }
+
+  const openShift = async ({ openingBalance, remarks }) => {
+    if (!branchId) throw new Error('Select a branch')
+    const amount = Math.max(0, Number(openingBalance) || 0)
+    const shift = await openCashierShiftApi({
+      branchId,
+      openingBalance: amount,
+      remarks: String(remarks || '').trim() || undefined,
+    })
+    return commitShift({
+      isShift: true,
+      currentShift: shift,
+      cashOpeningFloat: amount,
+    })
+  }
+
+  const closeShift = async ({ denominations, notes }) => {
+    const id = shiftRecordId(branchShift?.currentShift)
+    if (!id) throw new Error('No open shift')
+    const result = await closeCashierShiftApi(id, {
+      denominations,
+      notes: String(notes || '').trim() || undefined,
+    })
+    const counted = result?.cashClosing?.counted
+    commitShift({
+      isShift: true,
+      currentShift: null,
+      ...(counted != null ? { cashOpeningFloat: counted } : {}),
+    })
+    return result
+  }
+
+  useEffect(() => {
+    const branch = user?.branch
+    if (!branch) return
+    if (branchId && branch.id && String(branch.id) !== String(branchId)) return
+    setBranchShift({
+      isShift: Boolean(branch.isShift),
+      currentShift: branch.currentShift || null,
+    })
+  }, [user?.branch?.isShift, user?.branch?.currentShift, user?.branch?.id, branchId])
+
+  useEffect(() => {
+    if (!branchId || !user) return undefined
+    if (!can(user, 'cash_closing:read') && !can(user, 'order:create')) return undefined
+    let stop = false
+    const stamp = shiftStamp.current
+    fetchCurrentShift(branchId)
+      .then((data) => {
+        if (stop || stamp !== shiftStamp.current) return
+        commitShift({
+          isShift: Boolean(data?.isShift),
+          currentShift: data?.currentShift || null,
+        })
+      })
+      .catch(() => {})
+    return () => {
+      stop = true
+    }
+  }, [branchId, user?.id])
 
   const applyBranchMeta = (branch) => {
     if (!branch) {
@@ -1164,6 +1282,17 @@ export function PosProvider({ children }) {
     }
     if (!user) throw new Error('Sign in first')
     if (!branchId) throw new Error('Select a branch')
+    if (branchShift?.isShift && !shiftRecordId(branchShift.currentShift)) {
+      let snapshot = branchShift
+      try {
+        snapshot = await refreshShift()
+      } catch {
+        snapshot = branchShift
+      }
+      if (snapshot?.isShift && !shiftRecordId(snapshot.currentShift)) {
+        throw new Error('Open a shift before placing orders')
+      }
+    }
     if (!can(user, 'order:create') && user.role !== 'SUPER_ADMIN') {
       throw new Error('This account cannot create orders')
     }
@@ -1845,8 +1974,13 @@ export function PosProvider({ children }) {
       signIn,
       signOut,
       can: allowed,
+      shiftRequired: Boolean(branchShift?.isShift),
+      currentShift: branchShift?.currentShift || null,
+      refreshShift,
+      openShift,
+      closeShift,
     }),
-    [theme, user, booting, deskError, menuLoading, lookupsLoading, refreshing, branches, branchId, branchLabel, taxInclusive, cashTaxPercent, cardTaxPercent, deliveryFee, serviceFee, deliveryCharges, offline, networkOnline, manualOffline, offlineQueue, orderPatches, syncing, products, categories, tables, waiters, zones, paymentTypes, orderTypes, cart, orders, history, ordersLoading, expenses, riders, recentIds, toasts, closing, collectingId, editingOrder],
+    [theme, user, booting, deskError, menuLoading, lookupsLoading, refreshing, branches, branchId, branchLabel, taxInclusive, cashTaxPercent, cardTaxPercent, deliveryFee, serviceFee, deliveryCharges, offline, networkOnline, manualOffline, offlineQueue, orderPatches, syncing, products, categories, tables, waiters, zones, paymentTypes, orderTypes, cart, orders, history, ordersLoading, expenses, riders, recentIds, toasts, closing, collectingId, editingOrder, branchShift],
   )
 
   return <PosContext.Provider value={value}>{children}</PosContext.Provider>

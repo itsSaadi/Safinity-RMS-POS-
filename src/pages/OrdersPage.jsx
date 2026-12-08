@@ -250,30 +250,34 @@ export default function OrdersPage({ source = 'today' }) {
             </FilterChip>
           ))}
         </div>
-        <FilterRule />
-        <div className="flex h-7 items-center gap-1">
-          {payments.map((item) => (
-            <FilterChip
-              key={item}
-              active={payment === item}
-              onClick={() => setPayment(payment === item && item !== 'all' ? 'all' : item)}
-            >
-              {item === 'all' ? 'All' : item}
-            </FilterChip>
-          ))}
-        </div>
-        <FilterRule />
-        <div className="flex h-7 items-center gap-1">
-          {preps.map((item) => (
-            <FilterChip
-              key={item}
-              active={prep === item}
-              onClick={() => setPrep(prep === item && item !== 'all' ? 'all' : item)}
-            >
-              {item === 'all' ? 'All' : prepLabel(item)}
-            </FilterChip>
-          ))}
-        </div>
+        {readOnly && (
+          <>
+            <FilterRule />
+            <div className="flex h-7 items-center gap-1">
+              {payments.map((item) => (
+                <FilterChip
+                  key={item}
+                  active={payment === item}
+                  onClick={() => setPayment(payment === item && item !== 'all' ? 'all' : item)}
+                >
+                  {item === 'all' ? 'All' : item}
+                </FilterChip>
+              ))}
+            </div>
+            <FilterRule />
+            <div className="flex h-7 items-center gap-1">
+              {preps.map((item) => (
+                <FilterChip
+                  key={item}
+                  active={prep === item}
+                  onClick={() => setPrep(prep === item && item !== 'all' ? 'all' : item)}
+                >
+                  {item === 'all' ? 'All' : prepLabel(item)}
+                </FilterChip>
+              ))}
+            </div>
+          </>
+        )}
       </div>
 
       <div className="mt-4 min-h-0 flex-1 overflow-y-auto pb-20">

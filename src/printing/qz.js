@@ -58,6 +58,31 @@ export function macFromNetwork(info) {
   return String(hit?.mac || hit?.macAddress || '').trim()
 }
 
+const PDF_PRINTER = 'Microsoft Print to PDF'
+
+function withPdfPrinter(names) {
+  const list = [...names]
+  if (!list.some((name) => name.toLowerCase() === PDF_PRINTER.toLowerCase())) list.unshift(PDF_PRINTER)
+  return list
+}
+
+export async function listSystemPrinters() {
+  try {
+    const qz = await connectQz()
+    const found = await withTimeout(qz.printers.find(), CONNECT_MS, 'Could not list printers')
+    const names = (Array.isArray(found) ? found : [found])
+      .map((name) => String(name || '').trim())
+      .filter(Boolean)
+    return { names: withPdfPrinter([...new Set(names)]), fromDevice: true }
+  } catch (error) {
+    return {
+      names: [PDF_PRINTER],
+      fromDevice: false,
+      message: error?.message || 'Start QZ Tray to load the other printers on this computer',
+    }
+  }
+}
+
 export async function readTerminalMac(qz) {
   try {
     const info = await withTimeout(qz.networking.devices(), CONNECT_MS, 'Could not read this terminal')

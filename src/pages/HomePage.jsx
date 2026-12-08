@@ -5,6 +5,7 @@ import { employee } from '../data/catalog'
 import { resolveTaxPercent, summarize, usePos } from '../context/PosContext'
 import { greeting, pkr } from '../utils/format'
 import { BranchClosed, useBranchGate } from '../components/BranchHours'
+import OpenShiftCard from '../components/OpenShiftCard'
 import CategoryRail from '../components/home/CategoryRail'
 import ProductCard from '../components/home/ProductCard'
 import SearchBar from '../components/home/SearchBar'
@@ -14,7 +15,7 @@ import CheckoutModal from '../components/home/CheckoutModal'
 import FoodImage from '../components/ui/FoodImage'
 
 export default function HomePage() {
-  const { cart, addLine, updateLine, recentIds, products, productById, user, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, menuLoading } = usePos()
+  const { cart, addLine, updateLine, recentIds, products, productById, user, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, menuLoading, shiftRequired, currentShift } = usePos()
   const [category, setCategory] = useState('all')
   const [query, setQuery] = useState('')
   const [editor, setEditor] = useState(null)
@@ -48,6 +49,14 @@ export default function HomePage() {
     if (!product) return
     setEditor({ product, line })
     setCartOpen(false)
+  }
+
+  if (shiftRequired && !currentShift) {
+    return (
+      <div className="grid h-full place-items-center px-4">
+        <OpenShiftCard />
+      </div>
+    )
   }
 
   return (

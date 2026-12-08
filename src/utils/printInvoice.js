@@ -25,6 +25,8 @@ function shopInfo(ctx = {}) {
     name: branchName || 'Safinity RMS',
     address: branch.address || restaurant.address || [branchName, restaurant.city].filter(Boolean).join(', '),
     phones,
+    strn: String(branch.strn || '').trim(),
+    ntn: String(branch.ntn || '').trim(),
     logo: String(branch.logoUrl || restaurant.logoUrl || '').trim(),
   }
 }
@@ -65,6 +67,12 @@ const PRINT_SCRIPT = `
     else window.addEventListener('load', arm);
   </script>`
 
+function prettyMethod(value) {
+  const text = filled(value)
+  if (!text || text.toLowerCase() === 'later') return ''
+  return text.replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
 function filled(value) {
   const text = String(value ?? '').trim()
   if (!text || text === '—' || text === '-' || /^n\/?a$/i.test(text) || /^walk[-\s]?in$/i.test(text)) return ''
@@ -79,7 +87,7 @@ function metaRows(order, user) {
   return [
     ['Name', filled(order.customer)],
     ['Order Type', filled(typeLabel(order.type))],
-    dineIn ? ['Table', filled(order.table)] : null,
+    dineIn ? ['Table Number', filled(order.table)] : null,
     delivery ? ['Address', filled(order.address), true] : null,
     ['Order Date', formatShortDate(created)],
     ['Order Time', formatTime(created)],
@@ -88,7 +96,7 @@ function metaRows(order, user) {
     ['Waiter', filled(order.waiter)],
     ['Rider', filled(order.rider)],
     ['Contact', filled(order.phone)],
-    ['Payment', filled(order.paymentTypeName || order.paymentMethod)],
+    ['Payment Type', filled(order.paymentTypeName) || prettyMethod(order.paymentMethod) || 'Cash'],
   ].filter((row) => row && row[1])
 }
 
@@ -101,29 +109,53 @@ function phonesHtml(phones) {
   return `<div class="phones">${phones.map((phone) => `<span>${esc(phone)}</span>`).join('')}</div>`
 }
 
+function taxHtml(shop) {
+  const rows = [
+    shop.strn ? ['STN', shop.strn] : null,
+    shop.ntn ? ['NTN', shop.ntn] : null,
+  ].filter(Boolean)
+  if (!rows.length) return ''
+  return `<div class="tax">${rows.map(([label, value]) => `<div>${esc(label)}: ${esc(value)}</div>`).join('')}</div>`
+}
+
 function itemLinesHtml(order, { showPrice }) {
   const items = order.items || []
-  return items.map((item) => {
+  const rows = items.map((item) => {
     const meta = lineMeta(item)
     const note = item.instructions ? `<div class="note">Note: ${esc(item.instructions)}</div>` : ''
     const sub = meta ? `<div class="sub">${esc(meta)}</div>` : ''
     const inside = (item.dealLines || []).map((line) => `<div class="sub">${esc(line.qty)} x ${esc(line.label)}</div>`).join('')
-    const qtyPrice = showPrice
-      ? `<div class="qty">(${esc(item.qty)}x) ${money(item.unitPrice * item.qty)}</div>`
-      : `<div class="qty">${esc(item.qty)} ×</div>`
+    const lineTotal = money(item.unitPrice * item.qty)
     return `
-      <div class="item">
-        <div class="row">
+      <tr>
+        <td>
           <div class="name">${esc(item.name)}</div>
-          ${showPrice ? '' : qtyPrice}
-        </div>
-        ${sub}
-        ${inside}
-        ${showPrice ? qtyPrice : ''}
-        ${note}
-      </div>
+          ${sub}
+          ${inside}
+          ${note}
+        </td>
+        <td class="qty">${esc(item.qty)}</td>
+        ${showPrice ? `<td class="price">${esc(lineTotal)}</td>` : ''}
+      </tr>
     `
   }).join('')
+  return `
+    <table class="lines">
+      <colgroup>
+        <col />
+        <col class="qty-col" />
+        ${showPrice ? '<col class="price-col" />' : ''}
+      </colgroup>
+      <thead>
+        <tr>
+          <th>Items</th>
+          <th class="qty">Qty</th>
+          ${showPrice ? '<th class="price">Price</th>' : ''}
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+  `
 }
 
 function totalsHtml(order) {
@@ -201,18 +233,18 @@ function shell(title, body, options = {}) {
       margin-top: 2px;
       font-weight: 600;
     }
-    .order-no { text-align: center; font-weight: 800; font-size: 14px; margin: 4px 0 8px; }
-    .heads {
-      display: flex;
-      justify-content: space-between;
-      font-weight: 700;
-      margin-bottom: 6px;
-    }
-    .item { margin-bottom: 8px; }
-    .row { display: flex; justify-content: space-between; gap: 8px; }
-    .name { font-weight: 700; text-transform: uppercase; }
+    .tax { margin-top: 2px; font-size: 11px; font-weight: 600; line-height: 1.35; }
+    .order-no { text-align: center; font-weight: 800; font-size: 14px; margin: 4px 0 0; }
+    table.lines { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    table.lines col.qty-col { width: 44px; }
+    table.lines col.price-col { width: 84px; }
+    table.lines th, table.lines td { vertical-align: top; padding: 0; }
+    table.lines th { font-weight: 600; font-size: 11px; text-align: left; padding-bottom: 6px; }
+    table.lines td { padding-bottom: 6px; }
+    table.lines th.qty, table.lines td.qty { text-align: center; font-weight: 500; font-size: 11px; }
+    table.lines th.price, table.lines td.price { text-align: right; font-weight: 500; font-size: 11px; white-space: nowrap; }
+    .name { font-weight: 500; font-size: 11px; text-transform: uppercase; }
     .sub, .note { color: #555; font-size: 11px; }
-    .qty { margin-top: 2px; }
     .trow {
       display: flex;
       justify-content: space-between;
@@ -259,12 +291,13 @@ function buildCustomerHtml(order, ctx, options) {
       <div class="shop-name">${esc(shop.name)}</div>
       ${shop.address ? `<div class="muted">${esc(shop.address)}</div>` : ''}
       ${phonesHtml(shop.phones)}
+      ${taxHtml(shop)}
       <div class="title">Customer Invoice</div>
     </div>
     ${metaHtml(order, ctx.user)}
     <hr class="dash" />
     <div class="order-no">Order No ${esc(orderLabel(order))}</div>
-    <div class="heads"><span>Items</span><span>Price</span></div>
+    <hr class="dash" />
     ${itemLinesHtml(order, { showPrice: true })}
     <hr class="dash" />
     ${totalsHtml(order)}
@@ -290,12 +323,13 @@ function buildProvisionHtml(order, ctx) {
       <div class="shop-name">${esc(shop.name)}</div>
       ${shop.address ? `<div class="muted">${esc(shop.address)}</div>` : ''}
       ${phonesHtml(shop.phones)}
+      ${taxHtml(shop)}
       <div class="title">Provision Invoice</div>
     </div>
     ${metaHtml(order, ctx.user)}
     <hr class="dash" />
     <div class="order-no">Order No ${esc(orderLabel(order))}</div>
-    <div class="heads"><span>Items</span><span>Price</span></div>
+    <hr class="dash" />
     ${itemLinesHtml(order, { showPrice: true })}
     <hr class="dash" />
     ${totalsHtml(order)}

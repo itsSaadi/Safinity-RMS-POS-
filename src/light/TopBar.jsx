@@ -1,14 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, Bell, ChefHat, ClipboardList, LayoutGrid, LogOut, Maximize2, Minimize2, Plus, RefreshCw } from 'lucide-react'
+import { ArrowLeft, Bell, ChefHat, ClipboardList, LayoutGrid, LogOut, Maximize2, Minimize2, RefreshCw } from 'lucide-react'
 import { employee, restaurant } from '../data/catalog'
 import BranchHours from '../components/BranchHours'
 import BranchLogo from '../components/BranchLogo'
-import LogoutButton from '../components/LogoutButton'
 import OfflineToggle from '../components/OfflineToggle'
 import { usePos } from '../context/PosContext'
 
-export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onBell }) {
+export default function TopBar({ onBack, onOrders, onKitchen, onMore, onBell }) {
   const { user, refreshDesk, refreshing, signOut, branchLabel, can } = usePos()
   const [full, setFull] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
@@ -81,10 +80,12 @@ export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onB
         <button type="button" aria-label="Back" onClick={onBack} className="grid h-9 w-9 place-items-center rounded-full border border-[var(--pos-border)] bg-white/80 text-[var(--pos-text)] active:bg-white">
           <ArrowLeft size={16} />
         </button>
-        <button type="button" onClick={onNew} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--pos-dark)] px-3 text-xs font-semibold text-white active:bg-black">
-          <Plus size={14} />
-          New Order
-        </button>
+        {can('order:read') && (
+          <button type="button" onClick={onOrders} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--pos-dark)] px-3 text-xs font-semibold text-white active:bg-black">
+            <ClipboardList size={14} />
+            Today Orders
+          </button>
+        )}
         <BranchHours size="dense" />
       </div>
       <div className="flex min-w-0 items-center justify-end gap-1.5">
@@ -100,11 +101,9 @@ export default function TopBar({ onBack, onNew, onOrders, onKitchen, onMore, onB
           <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
           Refresh
         </button>
-        {can('order:read') && <Pill icon={ClipboardList} label="Today Orders" onClick={onOrders} />}
         {can('kitchen:read') && <Pill icon={ChefHat} label="Kitchen" onClick={onKitchen} />}
         <Pill icon={LayoutGrid} label="More" onClick={onMore} />
         </div>
-        <LogoutButton size="sm" />
         <div ref={profileRef} className="relative shrink-0">
           <button
             type="button"

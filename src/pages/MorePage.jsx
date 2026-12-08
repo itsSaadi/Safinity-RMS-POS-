@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ArrowLeft, BarChart3, Bike, Landmark, Receipt, Settings, Wallet } from 'lucide-react'
+import { ArrowLeft, BarChart3, Bike, Landmark, Printer, Receipt, Settings, Wallet } from 'lucide-react'
 import { isCashier } from '../api'
 import { usePos } from '../context/PosContext'
 import { orderLabel, pkr } from '../utils/format'
@@ -10,14 +10,20 @@ const tiles = [
   { to: '/stats', title: 'Stats', copy: 'Sales and menu', icon: BarChart3, permission: 'report:read' },
   { to: '/expenses', title: 'Expenses', copy: 'Costs in a date range', icon: Wallet, permission: 'expense:read' },
   { to: '/cash', title: 'Cash closing', copy: 'Count the drawer', icon: Landmark, permission: 'cash_closing:read' },
+  { to: '/devices', title: 'Printer settings', copy: 'Printers for this branch', icon: Printer, permission: 'branch:read' },
   { to: '/settings', title: 'Layout', copy: 'Classic or light', icon: Settings },
 ]
 
 export default function MorePage() {
-  const { orders, user, can } = usePos()
+  const { orders, user, can, shiftRequired, currentShift } = usePos()
   const cashier = isCashier(user)
   const latest = orders[0]
   const links = tiles.filter((tile) => !tile.permission || can(tile.permission)).map((tile) => {
+    if (tile.to === '/cash' && shiftRequired) {
+      return currentShift
+        ? { ...tile, title: 'Close shift', copy: 'Count the drawer and close' }
+        : { ...tile, title: 'Open shift', copy: 'Opening balance to start' }
+    }
     if (!cashier) return tile
     if (tile.to === '/stats') return { ...tile, copy: 'Today’s sales' }
     if (tile.to === '/expenses') return { ...tile, copy: 'Today’s costs' }

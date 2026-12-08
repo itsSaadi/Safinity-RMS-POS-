@@ -390,6 +390,23 @@ export function postCashClosing(body) {
   return api('/cash-closings', { method: 'POST', body: JSON.stringify(body) })
 }
 
+export function fetchCurrentShift(branchId) {
+  const query = new URLSearchParams({ branchId: String(branchId) })
+  return api(`/shifts/current?${query}`, { fresh: true })
+}
+
+export function openCashierShift(body) {
+  return api('/shifts/open', { method: 'POST', body: JSON.stringify(body) })
+}
+
+export function fetchShiftCloseSummary(shiftId) {
+  return api(`/shifts/${shiftId}/close-summary`, { fresh: true })
+}
+
+export function closeCashierShift(shiftId, body) {
+  return api(`/shifts/${shiftId}/close`, { method: 'POST', body: JSON.stringify(body) })
+}
+
 export function fetchCashClosings({ branchId, from, to, page, limit } = {}) {
   const query = new URLSearchParams({ branchId: String(branchId) })
   if (from) query.set('from', from)
@@ -465,6 +482,27 @@ export async function createOrder(body) {
 export function fetchPrintSettingsByMac(branchId, mac) {
   const query = new URLSearchParams({ mac: String(mac || '') })
   return api(`/branches/${encodeURIComponent(branchId)}/print-settings/by-mac?${query}`, { fresh: true })
+}
+
+export function fetchBranchPrintSettings(branchId) {
+  return api(`/branches/${encodeURIComponent(branchId)}/print-settings`, { fresh: true })
+}
+
+export function saveBranchPrintSettings(branchId, body) {
+  return api(`/branches/${encodeURIComponent(branchId)}/print-settings`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  })
+}
+
+export function fetchMenuCategories({ branchId, restaurantId } = {}) {
+  const query = new URLSearchParams({
+    branchId: String(branchId),
+    isActive: 'true',
+    limit: '200',
+  })
+  if (restaurantId) query.set('restaurantId', String(restaurantId))
+  return api(`/menu/categories?${query}`, { fresh: true })
 }
 
 export async function fetchOrders(params = {}) {
