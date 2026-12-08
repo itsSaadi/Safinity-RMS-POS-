@@ -410,9 +410,9 @@ export function kitchenAdditions(lines = []) {
 }
 
 function buildKitchenHtml(order, ctx) {
-  const shop = shopInfo(ctx)
   const note = orderNoteText(order.notes)
-  const sourceItems = Array.isArray(order.kitchenItems) && order.kitchenItems.length
+  const created = order.createdAt ? new Date(order.createdAt) : new Date()
+  const sourceItems = Array.isArray(order.kitchenItems)
     ? order.kitchenItems
     : (order.items || [])
   const items = sourceItems.map((item) => {
@@ -423,22 +423,26 @@ function buildKitchenHtml(order, ctx) {
     const inside = (item.dealLines || []).map((line) => `<div class="sub">${esc(line.qty)} x ${esc(line.label)}</div>`).join('')
     return `<div class="item"><div class="name">${esc(qty)} x ${esc(item.name)}</div>${sub}${inside}${tip}</div>`
   }).join('')
-  const channel = orderChannel(order.type)
-  return shell('Kitchen', `
+  const orderType = filled(typeLabel(order.type)) || '—'
+  const detailRows = [
+    filled(order.customer) ? ['Customer', filled(order.customer)] : null,
+    order.table ? ['Table', filled(order.table)] : null,
+    order.waiter ? ['Waiter', filled(order.waiter)] : null,
+    ['Date', formatShortDate(created)],
+    ['Time', formatTime(created)],
+    note ? ['Note', note, true] : null,
+  ].filter((row) => row && row[1])
+
+  return shell('Kitchen KOT', `
     <div class="center">
-      ${logoHtml(shop.logo)}
-      <div class="shop-name">${esc(shop.name)}</div>
-      <div class="title">Kitchen Slip</div>
+      <div class="title" style="margin:0 0 6px;letter-spacing:0.06em;">Kitchen KOT</div>
+      <div class="shop-name" style="font-size:16px;margin:0;">${esc(orderType)}</div>
+      <div class="order-no" style="margin-top:6px;">${esc(orderLabel(order))}</div>
     </div>
-    <div class="order-no">Order No ${esc(orderLabel(order))}</div>
-    <div class="fact"><span class="label">Type</span><span class="val">${esc(typeLabel(order.type) || channel)}</span></div>
-    ${order.table ? `<div class="fact"><span class="label">Table</span><span class="val">${esc(order.table)}</span></div>` : ''}
-    ${order.waiter ? `<div class="fact"><span class="label">Waiter</span><span class="val">${esc(order.waiter)}</span></div>` : ''}
-    ${customerLabel(order) ? `<div class="fact"><span class="label">Customer</span><span class="val">${esc(customerLabel(order))}</span></div>` : ''}
-    ${channel === 'delivery' || channel === 'foodpanda' || channel === 'bite'
-      ? (deliveryAddress(order) ? `<div class="fact"><span class="label">Address</span><span class="val wrap">${esc(deliveryAddress(order))}</span></div>` : '')
-      : ''}
-    ${note ? `<div class="note">Order note: ${esc(note)}</div>` : ''}
+    <hr class="dash" />
+    <div class="facts">
+      ${detailRows.map(([label, value, wrap]) => `<div class="fact"><span class="label">${esc(label)}</span><span class="val${wrap ? ' wrap' : ''}">${esc(value)}</span></div>`).join('')}
+    </div>
     <hr class="dash" />
     ${items || '<div class="name">No items</div>'}
   `)
@@ -446,15 +450,17 @@ function buildKitchenHtml(order, ctx) {
 
 function attachDealLines(order, ctx) {
   if (typeof ctx.productById !== 'function') return order
+  const enrich = (item) => {
+    const own = dealContents(item)
+    return {
+      ...item,
+      dealLines: own.length ? own : dealContents(ctx.productById(item.productId)),
+    }
+  }
   return {
     ...order,
-    items: (order.items || []).map((item) => {
-      const own = dealContents(item)
-      return {
-        ...item,
-        dealLines: own.length ? own : dealContents(ctx.productById(item.productId)),
-      }
-    }),
+    items: (order.items || []).map(enrich),
+    kitchenItems: Array.isArray(order.kitchenItems) ? order.kitchenItems.map(enrich) : order.kitchenItems,
   }
 }
 
@@ -635,11 +641,11 @@ export function printSalesReport(report, target) {
 
 /** Kitchen slip for an edited order: new lines only, not the dishes already fired. */
 export function printKitchenAdditions(order, lines, ctx = {}, target) {
-  const items = kitchenAdditions(lines)
-  if (!items.length) {
+  const kitchenItems = kitchenAdditions(lines)
+  if (!kitchenItems.length) {
     if (target && !target.closed) target.close()
     return false
   }
-  printInvoice('kitchen', { ...order, items, notes: '' }, { ...ctx, addedOnly: true }, target)
+  printInvoice('kitchen', { ...order, kitchenItems }, { ...ctx, addedOnly: true }, target)
   return true
 }

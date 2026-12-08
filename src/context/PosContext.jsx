@@ -1319,14 +1319,16 @@ export function PosProvider({ children }) {
     toast(payNow
       ? `Order ${mapped.orderNumber || orderLabel(mapped)} updated & paid`
       : `Order ${mapped.orderNumber || orderLabel(mapped)} updated`)
-    void printPlacedOrder(mapped, {
-      user,
-      branchLabel,
-      restaurant: user?.restaurant || {},
-      productById,
-      toast,
-      branchId,
-    })
+    if (payment.print !== false) {
+      void printPlacedOrder(mapped, {
+        user,
+        branchLabel,
+        restaurant: user?.restaurant || {},
+        productById,
+        toast,
+        branchId,
+      })
+    }
     return mapped
   }
 
@@ -1468,14 +1470,16 @@ export function PosProvider({ children }) {
         upsertOrder(mapped)
         clearCart()
         toast('Order placed unpaid — no pay permission', 'warn')
-        void printPlacedOrder(mapped, {
-          user,
-          branchLabel,
-          restaurant: user?.restaurant || {},
-          productById,
-          toast,
-          branchId,
-        })
+        if (payment.print !== false) {
+          void printPlacedOrder(mapped, {
+            user,
+            branchLabel,
+            restaurant: user?.restaurant || {},
+            productById,
+            toast,
+            branchId,
+          })
+        }
         return mapped
       }
       if (!body.paymentTypeId) throw new Error('Choose a payment type')
@@ -1498,14 +1502,16 @@ export function PosProvider({ children }) {
     }
     clearCart()
     toast(payNow ? `Order ${mapped.orderNumber} paid` : `Order ${mapped.orderNumber} sent`)
-    void printPlacedOrder(mapped, {
-      user,
-      branchLabel,
-      restaurant: user?.restaurant || {},
-      productById,
-      toast,
-      branchId,
-    })
+    if (payment.print !== false) {
+      void printPlacedOrder(mapped, {
+        user,
+        branchLabel,
+        restaurant: user?.restaurant || {},
+        productById,
+        toast,
+        branchId,
+      })
+    }
     return mapped
   }
 
