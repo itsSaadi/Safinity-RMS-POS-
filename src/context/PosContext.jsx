@@ -97,8 +97,18 @@ const emptyCart = {
   rider: '',
   riderId: '',
   externalRef: '',
+  notes: '',
   discount: 0,
   quote: null,
+}
+
+function cartNoteText(notes = '') {
+  return String(notes || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !/^Guest:\s+/i.test(line) && !/^Ref:\s+/i.test(line) && !/^\[payment\]/i.test(line))
+    .join('\n')
+    .trim()
 }
 
 const fallbackPaymentTypes = FALLBACK_PAYMENT_METHODS.map((item) => ({
@@ -410,6 +420,22 @@ export function PosProvider({ children }) {
         rider: nextRiders.find((row) => row.id === current.riderId)?.name || current.rider || '',
       }
     })
+  }
+
+  const refreshTables = async () => {
+    if (!branchId || !user) return tables
+    const restaurantId = user.restaurantId || user.restaurant?.id
+    const rows = await fetchTables(branchId, restaurantId, { fresh: true })
+    const next = mapTables(rows)
+    setTables(next)
+    const cached = getStoredDesk(branchId)
+    if (cached) setStoredDesk(branchId, { ...cached, tables: next })
+    setCart((current) => (
+      current.tableId && !next.some((row) => row.id === current.tableId)
+        ? { ...current, tableId: '' }
+        : current
+    ))
+    return next
   }
 
   const applyDeskCache = (cache, orderType = cart.orderType) => {
@@ -961,7 +987,25 @@ export function PosProvider({ children }) {
 
   const addLine = (line) => {
     if (refuseClosedCart()) return
-    setCart((current) => ({ ...current, quote: null, lines: [...current.lines, { ...line, id: uid('line') }] }))
+    const key = `${itemSignature(line)}|${String(line.instructions || '').trim().toLowerCase()}`
+    setCart((current) => {
+      const match = current.lines.find((row) => (
+        !row.fromOrder
+        && `${itemSignature(row)}|${String(row.instructions || '').trim().toLowerCase()}` === key
+      ))
+      if (match) {
+        return {
+          ...current,
+          quote: null,
+          lines: current.lines.map((row) => (
+            row.id === match.id
+              ? { ...row, qty: Math.max(1, Number(row.qty) || 1) + Math.max(1, Number(line.qty) || 1) }
+              : row
+          )),
+        }
+      }
+      return { ...current, quote: null, lines: [...current.lines, { ...line, id: uid('line') }] }
+    })
     setRecentIds((current) => [line.productId, ...current.filter((id) => id !== line.productId)].slice(0, 6))
     toast(`${line.name} added`)
   }
@@ -1091,6 +1135,7 @@ export function PosProvider({ children }) {
       rider: order.rider || '',
       riderId: order.riderId || '',
       externalRef: order.externalRef || '',
+      notes: cartNoteText(order.notes),
       discount: Number(order.discountAmount) || 0,
       serviceCharge: Number(order.serviceCharge) || 0,
       deliveryCharge: Number(order.deliveryCharge) || 0,
@@ -1140,6 +1185,7 @@ export function PosProvider({ children }) {
       notes: [
         !objectIdOrNull(cart.customerId) && String(cart.customer || '').trim() ? `Guest: ${String(cart.customer).trim()}` : '',
         cart.externalRef && `Ref: ${cart.externalRef}`,
+        String(cart.notes || '').trim(),
         payment.notes,
       ].filter(Boolean).join('\n') || undefined,
       discountAmount: Number(cart.discount) || 0,
@@ -1240,7 +1286,7 @@ export function PosProvider({ children }) {
       }
       throw error
     }
-    let mapped = mapOrder(updated, { customer: cart.customer, phone: cart.phone })
+    let mapped = mapOrder(updated, { customer: cart.customer, phone: cart.phone, address: cart.address })
 
     if (payNow && mapped.paymentStatus !== 'paid') {
       if (!can(user, 'order:pay') && user.role !== 'SUPER_ADMIN') {
@@ -1260,7 +1306,7 @@ export function PosProvider({ children }) {
         amountReturn: Math.max(0, Number(payment.change != null ? payment.change : amountPaid - mapped.amount) || 0),
         notes: payment.txn || payment.wallet || undefined,
       })
-      mapped = mapOrder(updated, { customer: cart.customer, phone: cart.phone })
+      mapped = mapOrder(updated, { customer: cart.customer, phone: cart.phone, address: cart.address })
     }
 
     upsertOrder(mapped)
@@ -1273,6 +1319,14 @@ export function PosProvider({ children }) {
     toast(payNow
       ? `Order ${mapped.orderNumber || orderLabel(mapped)} updated & paid`
       : `Order ${mapped.orderNumber || orderLabel(mapped)} updated`)
+    void printPlacedOrder(mapped, {
+      user,
+      branchLabel,
+      restaurant: user?.restaurant || {},
+      productById,
+      toast,
+      branchId,
+    })
     return mapped
   }
 
@@ -1407,7 +1461,7 @@ export function PosProvider({ children }) {
       }
       throw error
     }
-    let mapped = mapOrder(created, { customer: cart.customer, phone: cart.phone })
+    let mapped = mapOrder(created, { customer: cart.customer, phone: cart.phone, address: cart.address })
 
     if (payNow) {
       if (!can(user, 'order:pay') && user.role !== 'SUPER_ADMIN') {
@@ -1433,7 +1487,7 @@ export function PosProvider({ children }) {
         amountReturn: Math.max(0, Number(payment.change != null ? payment.change : amountPaid - mapped.amount) || 0),
         notes: payment.txn || payment.wallet || undefined,
       })
-      mapped = mapOrder(paid, { customer: cart.customer, phone: cart.phone })
+      mapped = mapOrder(paid, { customer: cart.customer, phone: cart.phone, address: cart.address })
     }
 
     upsertOrder(mapped)
@@ -1591,6 +1645,14 @@ export function PosProvider({ children }) {
       upsertOrder(order)
       setCollectingId(null)
       toast('Payment saved on this device. It will send when you are back online.')
+      void printPlacedOrder(order, {
+        user,
+        branchLabel,
+        restaurant: user?.restaurant || {},
+        productById,
+        toast,
+        branchId,
+      })
       return order
     }
     if (isLocalOrderId(orderId) || offline) return stagePay()
@@ -1602,11 +1664,29 @@ export function PosProvider({ children }) {
         amountReturn: Math.max(0, Number(payment.change != null ? payment.change : amountPaid - (existing?.amount || 0)) || 0),
         notes: payment.notes || payment.txn || undefined,
       })
-      const mapped = mapOrder(paid, { customer: existing?.customer, phone: existing?.phone })
-      upsertOrder(mapped)
+      const mapped = mapOrder(paid, {
+        customer: existing?.customer,
+        phone: existing?.phone,
+        address: existing?.address,
+      })
+      const withChange = {
+        ...mapped,
+        amountReturn: Math.max(0, Number(payment.change != null ? payment.change : mapped.amountReturn) || 0),
+        change: Math.max(0, Number(payment.change != null ? payment.change : mapped.amountReturn) || 0),
+        received: amountPaid,
+      }
+      upsertOrder(withChange)
       setCollectingId(null)
       toast(`Payment recorded for ${mapped.orderNumber}`)
-      return mapped
+      void printPlacedOrder(withChange, {
+        user,
+        branchLabel,
+        restaurant: user?.restaurant || {},
+        productById,
+        toast,
+        branchId,
+      })
+      return withChange
     } catch (error) {
       if (isNetworkError(error)) {
         onlineRef.current = false
@@ -1733,7 +1813,7 @@ export function PosProvider({ children }) {
               // The order is saved. Kitchen can move it if the status update did not land.
             }
           }
-          const mapped = mapOrder(created, { customer: item.order?.customer, phone: item.order?.phone })
+          const mapped = mapOrder(created, { customer: item.order?.customer, phone: item.order?.phone, address: item.order?.address })
           replaceQueue((current) => current.filter((row) => row.localId !== item.localId))
           setOrders((current) => {
             const without = current.filter((row) => row.id !== item.localId && row.id !== mapped?.id)
@@ -1929,6 +2009,7 @@ export function PosProvider({ children }) {
       products,
       categories,
       tables,
+      refreshTables,
       waiters,
       zones,
       paymentTypes,

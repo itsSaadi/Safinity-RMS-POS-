@@ -17,7 +17,7 @@ function detailRows(line) {
   return [...choices, ...addons].filter((row) => row?.name)
 }
 
-export default function CartItem({ line, onEdit, onQty, onRemove }) {
+export default function CartItem({ line, onEdit, onQty, onRemove, locked = false }) {
   const rows = detailRows(line)
   const shown = line.itemPrice != null ? line.itemPrice * line.qty : line.unitPrice * line.qty
 
@@ -47,7 +47,7 @@ export default function CartItem({ line, onEdit, onQty, onRemove }) {
           <DealLines source={line} className="mt-1 space-y-0.5 text-[11px] text-[#94a3b8]" />
           {line.instructions ? <p className="mt-1 text-[11px] text-[var(--pos-muted)]">{line.instructions}</p> : null}
           <div className="mt-1 flex justify-end">
-            <QuantityStepper qty={line.qty} onChange={onQty} onRemove={onRemove} />
+            <QuantityStepper qty={line.qty} onChange={onQty} onRemove={onRemove} locked={locked} />
           </div>
         </div>
       </div>

@@ -10,7 +10,6 @@ import { usePos, resolveTaxPercent, summarize } from '../../context/PosContext'
 import { lineMeta, numericText, pkr } from '../../utils/format'
 import FoodImage from '../ui/FoodImage'
 import DealLines from '../ui/DealLines'
-import { ReducePinDialog } from '../../light/dialogs'
 
 const icons = {
   'dine-in': UtensilsCrossed,
@@ -32,30 +31,18 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
   const branchGate = useBranchGate()
   const editing = Boolean(editingOrder?.id)
   const needsApproval = needsItemReduceApproval(user)
-  const [pinAsk, setPinAsk] = useState(null)
 
   const changeQty = (line, next) => {
     const qty = Math.max(1, next)
-    if (editing && needsApproval && qty < line.qty) {
-      setPinAsk({ id: line.id, qty })
+    if (editing && needsApproval && line.fromOrder && qty < (Number(line.originalQty) || line.qty)) {
       return
     }
     setQty(line.id, qty)
   }
 
   const dropLine = (line) => {
-    if (editing && needsApproval) {
-      setPinAsk({ id: line.id, remove: true })
-      return
-    }
+    if (editing && needsApproval && line.fromOrder) return
     removeLine(line.id)
-  }
-
-  const applyPin = () => {
-    if (!pinAsk) return
-    if (pinAsk.remove) removeLine(pinAsk.id)
-    else setQty(pinAsk.id, pinAsk.qty)
-    setPinAsk(null)
   }
 
   const missing = useMemo(() => {
@@ -203,15 +190,27 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
                 <DealLines source={line} className="mt-0.5 space-y-0.5 text-xs text-muted" />
                 {line.instructions && <p className="truncate text-xs italic text-orange-600">“{line.instructions}”</p>}
                 <div className="mt-2 flex items-center gap-1.5">
-                  <Stepper value={line.qty} onChange={(qty) => changeQty(line, qty)} />
+                  <Stepper value={line.qty} onChange={(qty) => changeQty(line, qty)} locked={editing && needsApproval && Boolean(line.fromOrder)} />
                   <button type="button" aria-label="Edit item" onClick={() => onEdit(line)} className="grid h-9 w-9 place-items-center rounded-full bg-soft"><Pencil size={14} /></button>
-                  <button type="button" aria-label="Remove item" onClick={() => dropLine(line)} className="grid h-9 w-9 place-items-center rounded-full bg-soft text-red-500"><Trash2 size={14} /></button>
+                  {!(editing && needsApproval && line.fromOrder) ? (
+                    <button type="button" aria-label="Remove item" onClick={() => dropLine(line)} className="grid h-9 w-9 place-items-center rounded-full bg-soft text-red-500"><Trash2 size={14} /></button>
+                  ) : null}
                 </div>
               </div>
             </motion.article>
           ))}
         </AnimatePresence>
 
+        <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
+          Order note
+          <textarea
+            value={cart.notes || ''}
+            onChange={(event) => updateCart({ notes: event.target.value })}
+            rows={2}
+            placeholder="Pack separately, call on arrival…"
+            className="mt-1 w-full rounded-2xl border border-line bg-bg px-3 py-2 text-sm font-semibold text-ink outline-none"
+          />
+        </label>
         <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
           Discount
           <input
@@ -255,7 +254,6 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
         </div>
       </div>
 
-      {pinAsk && <ReducePinDialog removing={Boolean(pinAsk.remove)} close={() => setPinAsk(null)} onConfirm={applyPin} />}
       <div className="m-3 rounded-[28px] bg-nav p-4 text-white shadow-dock">
         <Row label="Subtotal" value={pkr(totals.subtotal)} />
         <Row label="Discount" value={pkr(totals.discount)} />
@@ -362,10 +360,14 @@ function ChipRow({ label, options, value, onChange }) {
   )
 }
 
-function Stepper({ value, onChange }) {
+function Stepper({ value, onChange, locked = false }) {
   return (
     <div className="flex h-9 items-center rounded-full bg-soft">
-      <button type="button" aria-label="Decrease" onClick={() => onChange(value - 1)} className="grid h-9 w-9 place-items-center"><Minus size={14} /></button>
+      {!locked ? (
+        <button type="button" aria-label="Decrease" onClick={() => onChange(value - 1)} className="grid h-9 w-9 place-items-center"><Minus size={14} /></button>
+      ) : (
+        <span className="grid h-9 w-9 place-items-center text-muted">·</span>
+      )}
       <span className="w-5 text-center text-sm font-extrabold">{value}</span>
       <button type="button" aria-label="Increase" onClick={() => onChange(value + 1)} className="grid h-9 w-9 place-items-center"><Plus size={14} /></button>
     </div>

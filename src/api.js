@@ -348,8 +348,8 @@ export function isTableLocked(table, { orders = [], allowTableId = '' } = {}) {
   })
 }
 
-export async function fetchTables(branchId, restaurantId) {
-  return api(`/tables?${branchQuery(branchId, restaurantId)}`)
+export async function fetchTables(branchId, restaurantId, { fresh = false } = {}) {
+  return api(`/tables?${branchQuery(branchId, restaurantId)}`, { fresh })
 }
 
 export async function fetchWaiters(branchId, restaurantId) {
@@ -569,15 +569,14 @@ export function isClosedOnToday(order) {
   return cancelled || (paid && dispatched)
 }
 
-/** Editable until paid, cancelled, or dispatched (matches API assertOrderEditable). */
+/** Editable until paid or cancelled (dispatched unpaid tickets can still be fixed). */
 export function canEditOrder(order) {
   if (!order) return false
   const payment = String(order.paymentStatus || '').toLowerCase()
   const status = String(order.apiStatus || '').toUpperCase()
   const prep = String(order.prepStatus || '').toLowerCase()
   if (payment === 'paid') return false
-  if (status === 'CANCELLED' || status === 'DISPATCHED') return false
-  if (prep === 'cancelled' || prep === 'dispatched') return false
+  if (status === 'CANCELLED' || prep === 'cancelled') return false
   return true
 }
 
@@ -653,7 +652,8 @@ export function mapOrder(row, extras = {}) {
     waiterId: row.waiterId ? String(row.waiterId) : '',
     rider: row.riderName || '',
     riderId: row.riderId ? String(row.riderId) : '',
-    address: address.line1 || '',
+    address: address.line1 || address.address || address.fullAddress || address.street || extras.address || '',
+    deliveryAddress: address,
     addressLat: address.lat ?? '',
     addressLng: address.lng ?? '',
     externalRef: address.notes || '',

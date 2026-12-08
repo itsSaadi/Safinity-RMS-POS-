@@ -57,6 +57,7 @@ export default function OrderDrawer({ order, onClose, readOnly = false, deskActi
           {order.rider && <Meta label="Rider" value={order.rider} />}
           {order.address && <Meta label="Address" value={order.address} />}
           {order.externalRef && <Meta label="Platform ref" value={order.externalRef} />}
+          {orderNote(order.notes) && <Meta label="Order note" value={orderNote(order.notes)} />}
         </div>
         <div className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto px-3.5 pb-2">
           {!order.items?.length && <EmptyNote emoji="🍽️" title="No items" className="py-6" />}
@@ -144,6 +145,15 @@ export default function OrderDrawer({ order, onClose, readOnly = false, deskActi
       </motion.aside>
     </div>
   )
+}
+
+function orderNote(notes = '') {
+  return String(notes || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !/^Guest:\s+/i.test(line) && !/^Ref:\s+/i.test(line) && !/^\[payment\]/i.test(line))
+    .join('\n')
+    .trim()
 }
 
 function historyStatus(status) {

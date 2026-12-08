@@ -2,6 +2,9 @@ import { useState } from 'react'
 import { X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { usePos } from '../../context/PosContext'
+import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../../printing/printOrder'
+import { usesQzTray } from '../../printing/printSettings'
+import { preparePrintWindow } from '../../utils/printInvoice'
 import { lineMeta, numericText, orderLabel, pkr, typeLabel } from '../../utils/format'
 
 const quickCash = [1000, 2000, 5000]
@@ -14,7 +17,7 @@ export default function CollectPayment() {
 
 function CollectForm({ orderId }) {
   const navigate = useNavigate()
-  const { orders, history, cancelCollect, settleOrder, paymentTypes } = usePos()
+  const { orders, history, cancelCollect, settleOrder, paymentTypes, user } = usePos()
   const methods = paymentTypes.filter((item) => item.kind !== 'later')
   const order = orders.find((item) => item.id === orderId) || history.find((item) => item.id === orderId)
   const due = order ? Math.max(0, Number(order.balance) || Number(order.amount) - Number(order.received || 0)) : 0
@@ -54,6 +57,16 @@ function CollectForm({ orderId }) {
       setError('Add the account name for credit')
       return
     }
+    let preview = null
+    if (!usesQzTray(user)) {
+      try {
+        preview = preparePrintWindow()
+        armCustomerPrintWindow(preview)
+      } catch (err) {
+        setError(err.message || 'Allow pop-ups to print the invoice')
+        return
+      }
+    }
     setBusy(true)
     try {
       await settleOrder(order.id, {
@@ -68,6 +81,8 @@ function CollectForm({ orderId }) {
       })
       navigate('/orders')
     } catch (err) {
+      consumeArmedPrintWindow()
+      preview?.close()
       setError(err.message || 'Payment failed')
     } finally {
       setBusy(false)

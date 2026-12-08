@@ -4,7 +4,7 @@ import { ChevronDown, CreditCard, LayoutGrid, Pencil, Rows3, Search } from 'luci
 import { useNavigate } from 'react-router-dom'
 import { channelFromOrderCode, fetchOrdersInRange, isBranchManager, isClosedOnToday, isPackedOrder, mapOrder } from '../api'
 import { usePos } from '../context/PosContext'
-import { formatTime, itemsLabel, localDayEnd, localDayStart, orderLabel, pkr, prepLabel, sameDay, typeLabel } from '../utils/format'
+import { formatTime, itemsLabel, localDayEnd, localDayStart, localYmd, orderLabel, pkr, prepLabel, sameDay, typeLabel } from '../utils/format'
 import Badge from '../components/ui/Badge'
 import DealLines from '../components/ui/DealLines'
 import EmptyNote from '../components/EmptyNote'
@@ -106,16 +106,16 @@ export default function OrdersPage({ source = 'today' }) {
   const [type, setType] = useState('all')
   const [payment, setPayment] = useState('all')
   const [prep, setPrep] = useState('all')
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
+  const today = localYmd()
+  const [from, setFrom] = useState(() => (source === 'history' ? today : ''))
+  const [to, setTo] = useState(() => (source === 'history' ? today : ''))
   const [ranged, setRanged] = useState(null)
   const [rangeLoading, setRangeLoading] = useState(false)
   const [rangeError, setRangeError] = useState('')
   const [active, setActive] = useState(null)
   const pool = useMemo(() => {
     if (readOnly) {
-      const sourceRows = ranged ?? history
-      if (!ranged) return history
+      const sourceRows = ranged ?? []
       const fresh = new Map(history.map((order) => [order.id, order]))
       return sourceRows.map((order) => fresh.get(order.id) || order)
     }
@@ -130,14 +130,8 @@ export default function OrdersPage({ source = 'today' }) {
 
   useEffect(() => {
     if (!readOnly) return undefined
-    if (!from && !to) {
-      setRanged(null)
-      setRangeError('')
-      setRangeLoading(false)
-      return undefined
-    }
-    const start = from || to
-    const end = to || from
+    const start = from || to || today
+    const end = to || from || today
     if (start > end) {
       setRanged([])
       setRangeError('Start date is after the end date')
@@ -170,7 +164,7 @@ export default function OrdersPage({ source = 'today' }) {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [readOnly, branchId, from, to, user])
+  }, [readOnly, branchId, from, to, user, today])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -182,15 +176,15 @@ export default function OrdersPage({ source = 'today' }) {
       if (payment !== 'all' && order.paymentStatus !== payment) return false
       if (prep !== 'all' && flowStatus(order.prepStatus) !== prep) return false
       if (!readOnly && !sameDay(order.createdAt, new Date())) return false
-      if (readOnly && (from || to)) {
-        const start = localDayStart(from || to)
-        const end = localDayEnd(to || from)
+      if (readOnly) {
+        const start = localDayStart(from || to || today)
+        const end = localDayEnd(to || from || today)
         const created = new Date(order.createdAt)
         if (created < start || created > end) return false
       }
       return true
     })
-  }, [pool, query, type, payment, prep, from, to, readOnly])
+  }, [pool, query, type, payment, prep, from, to, readOnly, today])
 
   const setStatus = (order, next) => {
     if ((readOnly && !deskActions) || !next || flowStatus(next) === flowStatus(order.prepStatus)) return
@@ -234,11 +228,11 @@ export default function OrdersPage({ source = 'today' }) {
         {readOnly && (
           <>
             <div className="flex h-7 items-center gap-1.5">
-              <input type="date" aria-label="From" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} className="h-7 rounded-full border border-[#e2e8f0] bg-white px-2.5 text-[11px] font-bold text-[#334155]" />
-              <input type="date" aria-label="To" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} className="h-7 rounded-full border border-[#e2e8f0] bg-white px-2.5 text-[11px] font-bold text-[#334155]" />
-              {(from || to) && (
-                <button type="button" onClick={() => { setFrom(''); setTo('') }} className="h-7 rounded-full px-2 text-[10px] font-bold uppercase tracking-wide text-[#64748b]">
-                  Clear
+              <input type="date" aria-label="From" value={from || today} max={to || undefined} onChange={(event) => setFrom(event.target.value)} className="h-7 rounded-full border border-[#e2e8f0] bg-white px-2.5 text-[11px] font-bold text-[#334155]" />
+              <input type="date" aria-label="To" value={to || today} min={from || undefined} onChange={(event) => setTo(event.target.value)} className="h-7 rounded-full border border-[#e2e8f0] bg-white px-2.5 text-[11px] font-bold text-[#334155]" />
+              {(from !== today || to !== today) && (
+                <button type="button" onClick={() => { setFrom(today); setTo(today) }} className="h-7 rounded-full px-2 text-[10px] font-bold uppercase tracking-wide text-[#64748b]">
+                  Today
                 </button>
               )}
             </div>
@@ -324,10 +318,11 @@ export default function OrdersPage({ source = 'today' }) {
                   const canAct = !readOnly || deskActions
                   const canPay = canAct && order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled'
                   const showEdit = !readOnly && canEditOrder(order)
+                  const unpaid = !readOnly && order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled'
                   return (
-                    <tr key={order.id}>
+                    <tr key={order.id} className={unpaid ? 'bg-[#fff5f5]' : undefined}>
                       <td className="px-4 py-3">
-                        <button type="button" onClick={() => setActive(order)} className="text-left font-extrabold hover:text-orange-500">
+                        <button type="button" onClick={() => setActive(order)} className={`text-left font-extrabold hover:text-orange-500 ${unpaid ? 'text-[#991b1b]' : ''}`}>
                           {orderLabel(order)}
                         </button>
                       </td>
@@ -337,7 +332,7 @@ export default function OrdersPage({ source = 'today' }) {
                       <td className="px-4 py-3">{order.waiter ? <span className="font-extrabold">{order.waiter}</span> : <span className="text-muted">N/A</span>}</td>
                       <td className="px-4 py-3">{formatTime(order.createdAt)}</td>
                       <td className="px-4 py-3">{typeLabel(order.type)}</td>
-                      <td className="px-4 py-3 font-bold">{pkr(order.amount)}</td>
+                      <td className={`px-4 py-3 font-bold ${unpaid ? 'text-[#991b1b]' : ''}`}>{pkr(order.amount)}</td>
                       <td className="px-4 py-3"><Badge tone={order.paymentStatus}>{order.paymentStatus}</Badge></td>
                       <td className="px-4 py-3"><Badge tone={order.prepStatus}>{prepLabel(order.prepStatus)}</Badge></td>
                       <td className="px-4 py-3">
@@ -397,24 +392,28 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, deskActio
   const { productById } = usePos()
   const canAct = !readOnly || deskActions
   const canPay = canAct && order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled'
+  const unpaid = order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled'
   const items = order.items || []
   const tone = toneFor(order.prepStatus)
+  const headerClass = !readOnly && unpaid
+    ? 'bg-[#fee2e2] text-[#991b1b]'
+    : tone.header
 
   return (
     <motion.article
       layout
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      className="flex h-[200px] flex-col overflow-hidden rounded-2xl bg-surface text-left shadow-card"
+      className={`flex h-[200px] flex-col overflow-hidden rounded-2xl text-left shadow-card ${!readOnly && unpaid ? 'bg-[#fff5f5] ring-1 ring-[#fecaca]' : 'bg-surface'}`}
     >
-      <button type="button" onClick={onOpen} className={`w-full shrink-0 px-3 py-2 text-left ${tone.header}`}>
+      <button type="button" onClick={onOpen} className={`w-full shrink-0 px-3 py-2 text-left ${headerClass}`}>
         <div className="flex items-center justify-between gap-3">
           <p className="min-w-0 truncate text-sm font-extrabold leading-none">{orderLabel(order)}</p>
           <p className="shrink-0 text-sm font-extrabold leading-none">{pkr(order.amount)}</p>
         </div>
         <div className="mt-1.5 flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap gap-1">
-            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${order.paymentStatus === 'paid' ? 'bg-[#16a34a] text-white' : 'bg-white/70'}`}>{order.paymentStatus}</span>
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${order.paymentStatus === 'paid' ? 'bg-[#16a34a] text-white' : 'bg-[#dc2626] text-white'}`}>{order.paymentStatus}</span>
             {!canAct ? <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{prepLabel(order.prepStatus)}</span> : null}
             <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{typeLabel(order.type)}</span>
             {order.source ? <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{order.source}</span> : null}

@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { Bike, Percent, Printer, Table2, Trash2, UserRound, Users, X } from 'lucide-react'
+import { Bike, NotebookPen, Percent, Printer, Table2, Trash2, UserRound, Users, X } from 'lucide-react'
 import { needsItemReduceApproval } from '../api'
 import { resolveTaxPercent, summarize, usePos } from '../context/PosContext'
 import { useBranchGate } from '../components/BranchHours'
@@ -7,11 +6,10 @@ import EmptyBasket from '../components/EmptyBasket'
 import Button from './Button'
 import CartItem from './CartItem'
 import Chip from './Chip'
-import { ReducePinDialog } from './dialogs'
 import OrderSummary from './OrderSummary'
 import TotalBar from './TotalBar'
 
-export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onWaiter, onRider, onMethod, onPrint, onDiscount, onClear, onPayNow, onPayLater, onSaveEdit, onCancelEdit }) {
+export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onWaiter, onRider, onMethod, onPrint, onNote, onDiscount, onClear, onPayNow, onPayLater, onCancelEdit }) {
   const { cart, updateCart, setOrderType, setQty, removeLine, paymentTypes, tables, waiters, riders, orderTypes, orderChannel, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, editingOrder, user } = usePos()
   const selectedPayment = paymentTypes.find((item) => item.id === cart.paymentTypeId)
     || paymentTypes.find((item) => item.kind === payMethod || item.id === payMethod)
@@ -34,30 +32,18 @@ export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onW
   const customerLabel = [cart.customer, cart.phone].filter(Boolean).join(' · ')
   const editing = Boolean(editingOrder?.id)
   const needsApproval = needsItemReduceApproval(user)
-  const [pinAsk, setPinAsk] = useState(null)
   const branchGate = useBranchGate()
 
   const changeQty = (line, next) => {
-    if (editing && needsApproval && next < line.qty) {
-      setPinAsk({ id: line.id, qty: Math.max(1, next) })
+    if (editing && needsApproval && line.fromOrder && next < (Number(line.originalQty) || line.qty)) {
       return
     }
     setQty(line.id, next)
   }
 
   const dropLine = (line) => {
-    if (editing && needsApproval) {
-      setPinAsk({ id: line.id, remove: true })
-      return
-    }
+    if (editing && needsApproval && line.fromOrder) return
     removeLine(line.id)
-  }
-
-  const applyPin = () => {
-    if (!pinAsk) return
-    if (pinAsk.remove) removeLine(pinAsk.id)
-    else setQty(pinAsk.id, pinAsk.qty)
-    setPinAsk(null)
   }
 
   return (
@@ -171,6 +157,7 @@ export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onW
           <CartItem
             key={line.id}
             line={line}
+            locked={editing && needsApproval && Boolean(line.fromOrder)}
             onEdit={() => onEdit(line)}
             onQty={(qty) => changeQty(line, qty)}
             onRemove={() => dropLine(line)}
@@ -178,17 +165,29 @@ export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onW
         ))}
       </div>
       <OrderSummary totals={totals} methodLabel={methodLabel} onMethod={onMethod} />
-      <div className="grid grid-cols-2 gap-1 px-3 pb-1.5">
-        <Button className="h-8 min-h-0 gap-1 !border-transparent !bg-[#e0f2fe] px-2 text-[11px] !text-[#0369a1]" onClick={onPrint}><Printer size={13} /> Print</Button>
-        <Button className="h-8 min-h-0 gap-1 !border-transparent !bg-[#fff4d6] px-2 text-[11px] !text-[#b45309]" onClick={onDiscount}><Percent size={13} /> Discount</Button>
-      </div>
-      {pinAsk && <ReducePinDialog removing={Boolean(pinAsk.remove)} close={() => setPinAsk(null)} onConfirm={applyPin} />}
+      {cart.notes ? (
+        <button type="button" onClick={onNote} className="mx-3 mb-1 rounded-xl bg-[#f8fafc] px-2.5 py-1.5 text-left text-[11px] text-[#475569]">
+          Note: {cart.notes}
+        </button>
+      ) : null}
+      {!editing ? (
+        <div className="grid grid-cols-3 gap-1 px-3 pb-1.5">
+          <Button className="h-8 min-h-0 gap-1 !border-transparent !bg-[#e0f2fe] px-2 text-[11px] !text-[#0369a1]" onClick={onPrint}><Printer size={13} /> Open order</Button>
+          <Button className="h-8 min-h-0 gap-1 !border-transparent !bg-[#f1f5f9] px-2 text-[11px] !text-[#334155]" onClick={onNote}><NotebookPen size={13} /> Note</Button>
+          <Button className="h-8 min-h-0 gap-1 !border-transparent !bg-[#fff4d6] px-2 text-[11px] !text-[#b45309]" onClick={onDiscount}><Percent size={13} /> Discount</Button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-1 px-3 pb-1.5">
+          <Button className="h-8 min-h-0 gap-1 !border-transparent !bg-[#f1f5f9] px-2 text-[11px] !text-[#334155]" onClick={onNote}><NotebookPen size={13} /> Note</Button>
+          <Button className="h-8 min-h-0 gap-1 !border-transparent !bg-[#fff4d6] px-2 text-[11px] !text-[#b45309]" onClick={onDiscount}><Percent size={13} /> Discount</Button>
+        </div>
+      )}
       <TotalBar
         total={totals.total}
         editing={editing}
+        onPrint={onPrint}
         onPayNow={onPayNow}
         onPayLater={onPayLater}
-        onSaveEdit={onSaveEdit}
         onCancelEdit={onCancelEdit}
       />
     </section>

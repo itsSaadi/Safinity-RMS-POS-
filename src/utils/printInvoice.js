@@ -1,5 +1,17 @@
 import { dealContents, formatDateTime, formatShortDate, formatTime, lineMeta, orderLabel, typeLabel } from './format'
 
+function orderChannel(type = '') {
+  const key = String(type || '').toUpperCase().replace(/[\s-]+/g, '_')
+  if (key === 'TAKE_AWAY' || key === 'TAKEAWAY') return 'takeaway'
+  if (key === 'DELIVERY') return 'delivery'
+  if (key === 'FOOD_PANDA' || key === 'FOODPANDA') return 'foodpanda'
+  if (key === 'BITES' || key === 'BITE') return 'bite'
+  if (key === 'DINE_IN' || key === 'DINEIN') return 'dine-in'
+  const raw = String(type || '').toLowerCase()
+  if (['dine-in', 'takeaway', 'delivery', 'foodpanda', 'bite'].includes(raw)) return raw
+  return 'dine-in'
+}
+
 function money(value) {
   const amount = Math.round(Number(value) || 0)
   return `PKR. ${amount.toLocaleString('en-PK')}`
@@ -79,24 +91,49 @@ function filled(value) {
   return text
 }
 
+function deliveryAddress(order) {
+  const nested = order?.deliveryAddress || {}
+  return filled(order?.address)
+    || filled(nested.line1)
+    || filled(nested.address)
+    || filled(nested.fullAddress)
+    || filled(nested.street)
+    || filled(nested.area)
+    || [filled(nested.line1), filled(nested.line2), filled(nested.city)].filter(Boolean).join(', ')
+    || ''
+}
+
+function customerLabel(order) {
+  return [filled(order?.customer), filled(order?.phone)].filter(Boolean).join(' · ')
+}
+
+function orderNoteText(notes = '') {
+  return String(notes || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !/^Guest:\s+/i.test(line) && !/^Ref:\s+/i.test(line) && !/^\[payment\]/i.test(line))
+    .join('\n')
+    .trim()
+}
+
 function metaRows(order, user) {
   const created = order.createdAt ? new Date(order.createdAt) : new Date()
-  const kind = String(order.type || '').toLowerCase().replace(/[\s_]+/g, '-')
-  const dineIn = kind === 'dine-in' || kind === 'dinein'
-  const delivery = kind === 'delivery' || kind === 'foodpanda' || kind === 'food-panda' || kind === 'bite' || kind === 'bites'
+  const channel = orderChannel(order.type)
+  const dineIn = channel === 'dine-in'
+  const delivery = channel === 'delivery' || channel === 'foodpanda' || channel === 'bite'
   return [
-    ['Name', filled(order.customer)],
+    ['Customer', customerLabel(order)],
     ['Order Type', filled(typeLabel(order.type))],
     dineIn ? ['Table Number', filled(order.table)] : null,
-    delivery ? ['Address', filled(order.address), true] : null,
+    delivery ? ['Address', deliveryAddress(order), true] : null,
     ['Order Date', formatShortDate(created)],
     ['Order Time', formatTime(created)],
     ['Order Taker', filled(user?.name)],
     ['Channel', filled(order.source)],
     ['Waiter', filled(order.waiter)],
     ['Rider', filled(order.rider)],
-    ['Contact', filled(order.phone)],
     ['Payment Type', filled(order.paymentTypeName) || prettyMethod(order.paymentMethod) || 'Cash'],
+    ['Order Note', filled(orderNoteText(order.notes)), true],
   ].filter((row) => row && row[1])
 }
 
@@ -165,18 +202,23 @@ function totalsHtml(order) {
   const service = Number(order.serviceCharge) || 0
   const delivery = Number(order.deliveryCharge) || 0
   const subtotal = Number(order.subtotal) || Math.max(0, Number(order.amount) - tax - delivery - service + discount)
+  const paid = String(order.paymentStatus || '').toLowerCase() === 'paid'
+  const collected = Number(order.received != null ? order.received : order.amountPaid) || (paid ? Number(order.amount) || 0 : 0)
+  const change = Number(order.amountReturn != null ? order.amountReturn : order.change) || 0
   const rows = [
     ['Items', String(count)],
     ['Subtotal', money(subtotal)],
     discount > 0 ? ['Discount', money(discount)] : null,
-    tax > 0 ? [`Tax${order.taxInclusive ? ' incl.' : ''}${order.taxPercent ? ` (${order.taxPercent}%)` : ''}`, money(tax)] : null,
+    tax > 0 && !order.taxInclusive ? [`Tax${order.taxPercent ? ` (${order.taxPercent}%)` : ''}`, money(tax)] : null,
     service > 0 ? ['Service', money(service)] : null,
     delivery > 0 ? [`Delivery${order.deliveryRadiusKm ? ` (up to ${order.deliveryRadiusKm} km)` : ''}`, money(delivery)] : null,
     ['Total', money(order.amount)],
+    paid ? ['Collected', money(collected)] : null,
+    paid ? ['Change', money(change)] : null,
   ].filter(Boolean)
 
   return rows.map(([label, value], index) => {
-    const strong = index === rows.length - 1 ? ' class="total"' : ''
+    const strong = label === 'Total' ? ' class="total"' : ''
     return `<div class="trow"${strong}><span>${esc(label)}</span><span>${esc(value)}</span></div>`
   }).join('')
 }
@@ -369,15 +411,35 @@ export function kitchenAdditions(lines = []) {
 
 function buildKitchenHtml(order, ctx) {
   const shop = shopInfo(ctx)
-  const items = (order.items || []).map((item) => {
+  const note = orderNoteText(order.notes)
+  const sourceItems = Array.isArray(order.kitchenItems) && order.kitchenItems.length
+    ? order.kitchenItems
+    : (order.items || [])
+  const items = sourceItems.map((item) => {
     const qty = Math.max(1, Number(item.qty) || 1)
-    return `<div class="name">${esc(qty)} x ${esc(item.name)}</div>`
+    const meta = lineMeta(item)
+    const tip = item.instructions ? `<div class="note">Note: ${esc(item.instructions)}</div>` : ''
+    const sub = meta ? `<div class="sub">${esc(meta)}</div>` : ''
+    const inside = (item.dealLines || []).map((line) => `<div class="sub">${esc(line.qty)} x ${esc(line.label)}</div>`).join('')
+    return `<div class="item"><div class="name">${esc(qty)} x ${esc(item.name)}</div>${sub}${inside}${tip}</div>`
   }).join('')
+  const channel = orderChannel(order.type)
   return shell('Kitchen', `
     <div class="center">
       ${logoHtml(shop.logo)}
       <div class="shop-name">${esc(shop.name)}</div>
+      <div class="title">Kitchen Slip</div>
     </div>
+    <div class="order-no">Order No ${esc(orderLabel(order))}</div>
+    <div class="fact"><span class="label">Type</span><span class="val">${esc(typeLabel(order.type) || channel)}</span></div>
+    ${order.table ? `<div class="fact"><span class="label">Table</span><span class="val">${esc(order.table)}</span></div>` : ''}
+    ${order.waiter ? `<div class="fact"><span class="label">Waiter</span><span class="val">${esc(order.waiter)}</span></div>` : ''}
+    ${customerLabel(order) ? `<div class="fact"><span class="label">Customer</span><span class="val">${esc(customerLabel(order))}</span></div>` : ''}
+    ${channel === 'delivery' || channel === 'foodpanda' || channel === 'bite'
+      ? (deliveryAddress(order) ? `<div class="fact"><span class="label">Address</span><span class="val wrap">${esc(deliveryAddress(order))}</span></div>` : '')
+      : ''}
+    ${note ? `<div class="note">Order note: ${esc(note)}</div>` : ''}
+    <hr class="dash" />
     ${items || '<div class="name">No items</div>'}
   `)
 }
@@ -398,6 +460,7 @@ function attachDealLines(order, ctx) {
 
 export const INVOICE_TYPES = [
   { id: 'customer', label: 'Customer invoice' },
+  { id: 'kitchen', label: 'Kitchen slip' },
   { id: 'provision', label: 'Provision invoice' },
 ]
 

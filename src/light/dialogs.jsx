@@ -7,7 +7,7 @@ import { notifications } from '../data/seed'
 import { resolveTaxPercent, summarize, usePos } from '../context/PosContext'
 import { choiceGroupError, choiceHint, choiceIds, groupLimits, hydrateChoiceMap, lineGroups, requiredFieldsOpen, stateKey, toggleGroupChoice } from '../utils/choices'
 import { formatTime, itemsLabel, lineMeta, numericText, orderLabel, prepLabel, sameDay } from '../utils/format'
-import { INVOICE_TYPES, preparePrintWindow, printInvoice } from '../utils/printInvoice'
+import { INVOICE_TYPES, kitchenAdditions, preparePrintWindow, printInvoice } from '../utils/printInvoice'
 import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../printing/printOrder'
 import { usesQzTray } from '../printing/printSettings'
 import EmptyNote from '../components/EmptyNote'
@@ -28,7 +28,7 @@ const tableStatusMeta = {
   OUT_OF_SERVICE: { label: 'Closed', tone: 'closed' },
 }
 
-export default function LightDialogs({ dialog, close, editor, payMethod, setPayMethod, onAdd, onUpdate }) {
+export default function LightDialogs({ dialog, close, openDialog, editor, payMethod, setPayMethod, onAdd, onUpdate }) {
   if (!dialog) return null
   if (dialog === 'clear') return <ClearDialog close={close} />
   if (dialog === 'discount') return <DiscountDialog close={close} />
@@ -38,9 +38,10 @@ export default function LightDialogs({ dialog, close, editor, payMethod, setPayM
   if (dialog === 'rider') return <RiderDialog close={close} />
   if (dialog === 'type' || dialog === 'menu') return <TypeDialog close={close} />
   if (dialog === 'item' && editor) return <ItemDialog editor={editor} close={close} onAdd={onAdd} onUpdate={onUpdate} />
-  if (dialog === 'method' || dialog === 'pay') return <PayDialog close={close} payMethod={payMethod} setPayMethod={setPayMethod} take={dialog === 'pay'} />
+  if (dialog === 'method' || dialog === 'pay') return <PayDialog close={close} openDialog={openDialog} payMethod={payMethod} setPayMethod={setPayMethod} take={dialog === 'pay'} />
   if (dialog === 'save') return <SaveDialog close={close} />
   if (dialog === 'print') return <PrintDialog close={close} />
+  if (dialog === 'note') return <OrderNoteDialog close={close} />
   if (dialog === 'pending') return <TicketList close={close} mode="pending" />
   if (dialog === 'history') return <TicketList close={close} mode="history" />
   if (dialog === 'bell') return <BellDialog close={close} />
@@ -533,15 +534,33 @@ function WaiterDialog({ close }) {
 }
 
 function TableDialog({ close }) {
-  const { cart, updateCart, tables, orders, editingOrder } = usePos()
+  const { cart, updateCart, tables, orders, editingOrder, refreshTables } = usePos()
   const allowTableId = editingOrder?.tableId || ''
   const floors = useMemo(() => groupTablesByFloor(tables), [tables])
   const initialFloor = floors.find((group) => group.tables.some((table) => table.id === cart.tableId))?.floor
     || floors[0]?.floor
     || ''
   const [floor, setFloor] = useState(initialFloor)
+  const [loading, setLoading] = useState(true)
   const activeFloor = floors.find((group) => group.floor === floor) || floors[0]
   const activeTables = activeFloor?.tables || []
+
+  useEffect(() => {
+    let stop = false
+    setLoading(true)
+    refreshTables()
+      .catch(() => {})
+      .finally(() => {
+        if (!stop) setLoading(false)
+      })
+    return () => {
+      stop = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!floor && floors[0]?.floor) setFloor(floors[0].floor)
+  }, [floors, floor])
 
   const pick = (table) => {
     if (isTableLocked(table, { orders, allowTableId })) return
@@ -563,7 +582,9 @@ function TableDialog({ close }) {
         </>
       )}
     >
-      {tables.length === 0 ? (
+      {loading && tables.length === 0 ? (
+        <p className="py-8 text-center text-sm font-semibold text-[var(--pos-muted)]">Loading tables…</p>
+      ) : tables.length === 0 ? (
         <EmptyNote emoji="🪑" title="No tables" />
       ) : (
         <div className="space-y-4">
@@ -751,8 +772,14 @@ function ItemDialog({ editor, close, onAdd, onUpdate }) {
           />
         )}
         <label className="block text-xs font-medium text-[var(--pos-muted)]">
-          Note
-          <textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} rows={2} className="mt-2 w-full rounded-[var(--pos-radius)] border border-[var(--pos-border)] px-3 py-2 text-sm text-[var(--pos-text)] outline-none" />
+          Item note
+          <textarea
+            value={instructions}
+            onChange={(event) => setInstructions(event.target.value)}
+            rows={2}
+            placeholder="No onion, less spicy…"
+            className="mt-2 w-full rounded-[var(--pos-radius)] border border-[var(--pos-border)] px-3 py-2 text-sm text-[var(--pos-text)] outline-none"
+          />
         </label>
         <div className="flex items-center gap-3">
           <Button onClick={() => setQty((value) => Math.max(1, value - 1))}>−</Button>
@@ -810,7 +837,7 @@ function CalcRow({ label, value }) {
   )
 }
 
-function PayDialog({ close, payMethod, setPayMethod, take }) {
+function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
   const navigate = useNavigate()
   const { cart, placeOrder, toast, paymentTypes, updateCart, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, user, branchLabel, editingOrder, productById } = usePos()
   const editing = Boolean(editingOrder?.id)
@@ -862,11 +889,13 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
     }
     const channel = channelFromOrderCode(cart.orderType)
     if (channel === 'dine-in' && !cart.tableId) {
-      toast('Choose a table', 'warn')
+      if (typeof openDialog === 'function') openDialog('table')
+      else toast('Choose a table', 'warn')
       return
     }
     if (['delivery', 'foodpanda', 'bite'].includes(channel) && !String(cart.address || '').trim()) {
-      toast('Add a delivery address', 'warn')
+      if (typeof openDialog === 'function') openDialog('customer')
+      else toast('Add a delivery address', 'warn')
       return
     }
     if ((channel === 'foodpanda' || channel === 'bite') && !String(cart.externalRef || '').trim()) {
@@ -913,10 +942,10 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
       productById,
     }
     let invoiceWindow = null
-    if (wasEditing || !usesQzTray(user)) {
+    if (!usesQzTray(user)) {
       try {
         invoiceWindow = preparePrintWindow()
-        if (!wasEditing) armCustomerPrintWindow(invoiceWindow)
+        armCustomerPrintWindow(invoiceWindow)
       } catch (error) {
         toast(error.message || 'Allow pop-ups to print the invoice', 'bad')
         return
@@ -925,23 +954,21 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
     setBusy(true)
     try {
       const order = await placeOrder({ ...payment, wallet, txn })
-      if (wasEditing) {
-        try {
-          printInvoice('customer', order, printCtx, invoiceWindow)
-        } catch (error) {
-          invoiceWindow?.close()
-          toast(error.message || 'Could not print the invoice', 'bad')
-        }
-      } else if (order?.offline) {
+      if (order?.offline) {
         const win = consumeArmedPrintWindow() || invoiceWindow
-        if (win) printInvoice('customer', order, printCtx, win)
+        if (win) printInvoice('customer', { ...order, change, amountReturn: change, received: payment.received }, printCtx, win)
       }
       if (wasEditing) {
         close()
         navigate('/orders')
         return
       }
-      setDone({ ...order, change })
+      setDone({
+        ...order,
+        change,
+        amountReturn: Number(order?.amountReturn) || change,
+        received: Number(order?.received) || payment.received,
+      })
     } catch (err) {
       consumeArmedPrintWindow()
       invoiceWindow?.close()
@@ -985,7 +1012,8 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
                 variant="primary"
                 onClick={() => {
                   try {
-                    printInvoice('customer', done, printCtx)
+                    const win = preparePrintWindow()
+                    printInvoice('customer', done, printCtx, win)
                   } catch (error) {
                     toast(error.message || 'Could not print', 'bad')
                   }
@@ -1001,8 +1029,8 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
           <p className="font-semibold">{orderLabel(done)} is on the kitchen pass</p>
           <p>Total {money(done.amount)}</p>
           <p className="capitalize">Method {done.paymentMethod}</p>
-          {done.change > 0 && <p>Change {money(done.change)}</p>}
-          {done.paymentStatus === 'unpaid' && <p>Pay later · due {money(done.balance)}</p>}
+          {(done.change > 0 || done.amountReturn > 0) && <p>Change {money(done.change || done.amountReturn)}</p>}
+          {done.paymentStatus === 'unpaid' && <p>Place order · due {money(done.balance)}</p>}
           {!usesQzTray(user) && (
             <div className="grid gap-2 pt-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-[var(--pos-muted)]">Print invoice</p>
@@ -1013,7 +1041,8 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
                     variant="secondary"
                     onClick={() => {
                       try {
-                        printInvoice(item.id, done, printCtx)
+                        const win = preparePrintWindow()
+                        printInvoice(item.id, done, printCtx, win)
                       } catch (error) {
                         toast(error.message || 'Could not print', 'bad')
                       }
@@ -1033,12 +1062,12 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
   if (method === 'later') {
     return (
       <Modal
-        title="Pay later"
+        title="Place order"
         onClose={close}
         footer={(
           <>
             <Button onClick={close}>Cancel</Button>
-            <Button variant="dark" onClick={charge} disabled={busy}>Send unpaid · {money(totals.total)}</Button>
+            <Button variant="dark" onClick={charge} disabled={busy}>Place order · {money(totals.total)}</Button>
           </>
         )}
       >
@@ -1055,13 +1084,13 @@ function PayDialog({ close, payMethod, setPayMethod, take }) {
 
   return (
     <Modal
-      title="Pay now"
+      title="Complete order"
       onClose={close}
       wide
       footer={(
         <>
           <Button onClick={close}>Cancel</Button>
-          <Button variant="success" onClick={charge} disabled={busy}>Take {money(totals.total)}</Button>
+          <Button variant="success" onClick={charge} disabled={busy}>Complete {money(totals.total)}</Button>
         </>
       )}
     >
@@ -1128,24 +1157,119 @@ function SaveDialog({ close }) {
   )
 }
 
+function OrderNoteDialog({ close }) {
+  const { cart, updateCart } = usePos()
+  const [notes, setNotes] = useState(cart.notes || '')
+  return (
+    <Modal
+      title="Order note"
+      onClose={close}
+      footer={(
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button
+            variant="primary"
+            onClick={() => {
+              updateCart({ notes: notes.trim() })
+              close()
+            }}
+          >
+            Save note
+          </Button>
+        </>
+      )}
+    >
+      <label className="block text-xs font-medium text-[var(--pos-muted)]">
+        Note for this order
+        <textarea
+          value={notes}
+          onChange={(event) => setNotes(event.target.value)}
+          rows={4}
+          placeholder="Pack separately, call on arrival…"
+          className="mt-2 w-full rounded-[var(--pos-radius)] border border-[var(--pos-border)] px-3 py-2 text-sm text-[var(--pos-text)] outline-none"
+        />
+      </label>
+    </Modal>
+  )
+}
+
 function PrintDialog({ close }) {
-  const { cart, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges } = usePos()
+  const { cart, user, branchLabel, productById, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, toast, tables, editingOrder } = usePos()
   const selectedPayment = paymentTypes.find((item) => item.id === cart.paymentTypeId)
   const totals = summarize(cart, resolveTaxPercent(selectedPayment, { cashTaxPercent, cardTaxPercent, method: selectedPayment?.kind }), taxInclusive, { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 })
+  const selectedTable = tables.find((table) => table.id === cart.tableId)
+  const draftOrder = {
+    orderNumber: editingOrder?.orderNumber || 'DRAFT',
+    createdAt: Date.now(),
+    type: cart.orderType,
+    customer: cart.customer,
+    phone: cart.phone,
+    address: cart.address,
+    table: selectedTable?.label || '',
+    waiter: cart.waiter,
+    rider: cart.rider,
+    notes: cart.notes,
+    taxInclusive,
+    taxPercent: resolveTaxPercent(selectedPayment, { cashTaxPercent, cardTaxPercent, method: selectedPayment?.kind }),
+    amount: totals.total,
+    subtotal: totals.subtotal,
+    taxAmount: totals.tax,
+    discountAmount: Number(cart.discount) || 0,
+    serviceCharge: totals.service,
+    deliveryCharge: totals.delivery,
+    paymentStatus: 'unpaid',
+    items: cart.lines.map((line) => ({
+      ...line,
+      instructions: line.instructions || '',
+    })),
+    kitchenItems: kitchenAdditions(cart.lines),
+  }
+
+  const runPrint = (type) => {
+    if (!cart.lines.length) return
+    try {
+      const win = preparePrintWindow()
+      printInvoice(type, draftOrder, {
+        user,
+        branchLabel,
+        restaurant: user?.restaurant || {},
+        productById,
+      }, win)
+      close()
+    } catch (error) {
+      toast(error.message || 'Could not print', 'bad')
+    }
+  }
+
   return (
-    <Modal title="Print ticket" onClose={close} footer={<Button variant="primary" onClick={() => window.print()} disabled={!cart.lines.length}>Print</Button>}>
-      <div id="receipt" className="space-y-1 text-sm">
-        {cart.lines.length === 0 && <EmptyNote emoji="🧾" title="No items" className="py-6" />}
-        {cart.lines.map((line) => (
-          <div key={line.id} className="flex justify-between gap-3">
-            <div className="min-w-0">
-              <p>{line.qty} × {line.name}</p>
-              <DealLines source={line} className="space-y-0.5 text-xs text-[var(--pos-muted)]" />
+    <Modal title="Open order" onClose={close} footer={<Button onClick={close}>Close</Button>}>
+      <div className="space-y-3">
+        {cart.lines.length === 0 ? (
+          <EmptyNote emoji="🧾" title="No items" className="py-6" />
+        ) : (
+          <>
+            <div className="space-y-1 text-sm">
+              {cart.lines.map((line) => (
+                <div key={line.id} className="flex justify-between gap-3">
+                  <div className="min-w-0">
+                    <p>{line.qty} × {line.name}</p>
+                    <DealLines source={line} className="space-y-0.5 text-xs text-[var(--pos-muted)]" />
+                    {line.instructions ? <p className="text-[11px] text-[var(--pos-muted)]">Note: {line.instructions}</p> : null}
+                  </div>
+                  <span>{money(line.unitPrice * line.qty)}</span>
+                </div>
+              ))}
+              <p className="pt-2 font-bold">Total {money(totals.total)}</p>
             </div>
-            <span>{money(line.unitPrice * line.qty)}</span>
-          </div>
-        ))}
-        {cart.lines.length > 0 && <p className="pt-2 font-bold">Total {money(totals.total)}</p>}
+            <div className="grid gap-2">
+              {INVOICE_TYPES.map((item) => (
+                <Button key={item.id} variant={item.id === 'kitchen' ? 'primary' : 'secondary'} onClick={() => runPrint(item.id)}>
+                  Print {item.label}
+                </Button>
+              ))}
+            </div>
+          </>
+        )}
       </div>
     </Modal>
   )

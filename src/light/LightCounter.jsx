@@ -19,7 +19,7 @@ import TopBar from './TopBar'
 
 export default function LightCounter() {
   const navigate = useNavigate()
-  const { products, productById, addLine, updateLine, toast, cart, saveEditedOrder, cancelEditOrder, menuLoading, placeOrder, user, branchLabel, shiftRequired, currentShift } = usePos()
+  const { products, productById, addLine, updateLine, toast, cart, cancelEditOrder, menuLoading, placeOrder, user, branchLabel, shiftRequired, currentShift } = usePos()
   const payingLater = useRef(false)
   const [category, setCategory] = useState('all')
   const [query, setQuery] = useState('')
@@ -54,7 +54,8 @@ export default function LightCounter() {
       setDialog('item')
       return
     }
-    addLine(buildLine(product))
+    setEditor({ product, line: null })
+    setDialog('item')
   }
 
   const submitSearch = () => {
@@ -123,9 +124,19 @@ export default function LightCounter() {
           onRider={() => openDialog('rider')}
           onMethod={() => openDialog('method')}
           onPrint={() => openDialog('print')}
+          onNote={() => openDialog('note')}
           onDiscount={() => openDialog('discount')}
           onClear={() => (cart.lines.length ? openDialog('clear') : toast('Nothing to clear'))}
           onPayNow={() => {
+            const channel = channelFromOrderCode(cart.orderType)
+            if (channel === 'dine-in' && !cart.tableId) {
+              openDialog('table')
+              return
+            }
+            if (['delivery', 'foodpanda', 'bite'].includes(channel) && !String(cart.address || '').trim()) {
+              openDialog('customer')
+              return
+            }
             if (payMethod === 'later') setPayMethod('cash')
             openDialog('pay')
           }}
@@ -183,27 +194,6 @@ export default function LightCounter() {
               payingLater.current = false
             }
           }}
-          onSaveEdit={async () => {
-            const channel = channelFromOrderCode(cart.orderType)
-            if (channel === 'dine-in' && !cart.tableId) {
-              openDialog('table')
-              return
-            }
-            if (['delivery', 'foodpanda', 'bite'].includes(channel) && !String(cart.address || '').trim()) {
-              openDialog('customer')
-              return
-            }
-            if ((channel === 'foodpanda' || channel === 'bite') && !String(cart.externalRef || '').trim()) {
-              toast('Add the platform order number', 'warn')
-              return
-            }
-            try {
-              await saveEditedOrder({ method: 'later', paymentTypeId: cart.paymentTypeId })
-              navigate('/orders')
-            } catch (error) {
-              toast(error.message || 'Could not save order', 'bad')
-            }
-          }}
           onCancelEdit={() => {
             cancelEditOrder()
             toast('Edit cancelled')
@@ -214,6 +204,7 @@ export default function LightCounter() {
       <LightDialogs
         dialog={dialog}
         close={close}
+        openDialog={openDialog}
         editor={editor}
         payMethod={payMethod}
         setPayMethod={setPayMethod}
