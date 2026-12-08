@@ -5,6 +5,7 @@ import { employee } from '../data/catalog'
 import { resolveTaxPercent, summarize, usePos } from '../context/PosContext'
 import { greeting, pkr } from '../utils/format'
 import { BranchClosed, useBranchGate } from '../components/BranchHours'
+import EmptyNote from '../components/EmptyNote'
 import OpenShiftCard from '../components/OpenShiftCard'
 import CategoryRail from '../components/home/CategoryRail'
 import ProductCard from '../components/home/ProductCard'
@@ -127,10 +128,7 @@ export default function HomePage() {
             </div>
           </div>
         ) : visible.length === 0 ? (
-          <div className="rounded-[28px] bg-surface px-6 py-16 text-center shadow-card">
-            <p className="font-display text-3xl">Nothing on this pass</p>
-            <p className="mt-1 text-sm text-muted">Try another name or code.</p>
-          </div>
+          <EmptyNote emoji="🍽️" title="No dishes" className="rounded-[28px] bg-surface shadow-card" />
         ) : (
           <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
             {visible.map((product) => (

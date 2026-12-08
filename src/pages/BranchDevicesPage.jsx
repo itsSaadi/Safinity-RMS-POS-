@@ -5,6 +5,7 @@ import { usePos } from '../context/PosContext'
 import { rememberPrintSettings } from '../printing/printSettings'
 import { listSystemPrinters } from '../printing/qz'
 import DeskHeader from '../components/layout/DeskHeader'
+import EmptyNote from '../components/EmptyNote'
 
 function tempId() {
   return `tmp-${Math.random().toString(36).slice(2, 10)}`
@@ -346,10 +347,7 @@ export default function BranchDevicesPage() {
               />
             </div>
             {draft.devices.length === 0 ? (
-              <div className="mt-3 rounded-xl bg-[#f8fafc] px-3 py-6 text-center">
-                <p className="text-sm font-semibold text-[#0f172a]">No devices yet</p>
-                <p className="mt-1 text-xs text-[#64748b]">Add a device for each POS counter.</p>
-              </div>
+              <EmptyNote emoji="🖨️" title="No devices" className="mt-3 rounded-xl bg-[#f8fafc]" />
             ) : (
               <div className="mt-3 grid gap-2">
                 {draft.devices.map((device) => (
@@ -608,7 +606,7 @@ function KotModal({ modal, setModal, printers, categories, categoryNote, selecti
                       </label>
                     )
                   })}
-                  {!visible.length && <p className="py-4 text-center text-xs text-[#94a3b8]">No categories match.</p>}
+                  {!visible.length && <EmptyNote emoji="🗂️" title="No categories" className="py-6" />}
                 </div>
               </div>
               {modal.printers.length > 1 && (

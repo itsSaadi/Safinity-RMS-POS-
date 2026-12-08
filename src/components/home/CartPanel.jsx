@@ -185,7 +185,7 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
         {cart.lines.length === 0 && (
           <div className="rounded-[28px] bg-soft px-4 py-8 text-center">
             <EmptyBasket />
-            <p className="font-display text-2xl">The basket is empty</p>
+            <p className="font-display text-2xl">🧺 No items</p>
             <p className="mt-1 text-sm text-muted">{branchGate.closed ? 'The branch is closed.' : 'Tap a dish to build this ticket.'}</p>
           </div>
         )}

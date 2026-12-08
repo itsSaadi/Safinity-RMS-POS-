@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Bell } from 'lucide-react'
 import { usePos } from '../context/PosContext'
 import { elapsedLabel, lineMeta, orderLabel, prepLabel, typeLabel } from '../utils/format'
+import EmptyNote from '../components/EmptyNote'
 import DealLines from '../components/ui/DealLines'
 
 const columns = [
@@ -221,7 +222,7 @@ export default function KitchenPage() {
                 ))}
               </AnimatePresence>
               {column.tickets.length === 0 && (
-                <p className="px-2 py-8 text-center text-xs font-bold uppercase tracking-wide text-stone-500">Clear</p>
+                <EmptyNote emoji={column.id === 'ready' ? '✅' : '🍳'} title="No tickets" className="py-8" />
               )}
             </div>
           </section>

@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { usePos } from '../../context/PosContext'
 import { formatTime, lineMeta, orderLabel, pkr, prepLabel, typeLabel } from '../../utils/format'
+import EmptyNote from '../EmptyNote'
 import DealLines from '../ui/DealLines'
 import PrintInvoiceMenu from './PrintInvoiceMenu'
 
@@ -58,7 +59,8 @@ export default function OrderDrawer({ order, onClose, readOnly = false }) {
           {order.externalRef && <Meta label="Platform ref" value={order.externalRef} />}
         </div>
         <div className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto px-3.5 pb-2">
-          {order.items.map((item) => (
+          {!order.items?.length && <EmptyNote emoji="🍽️" title="No items" className="py-6" />}
+          {(order.items || []).map((item) => (
             <div key={item.id} className="rounded-xl bg-[#f8fafc] px-2.5 py-1.5">
               <div className="flex items-baseline justify-between gap-2 text-sm font-bold leading-tight text-[#0f172a]">
                 <span className="min-w-0 truncate">{item.qty} × {item.name}</span>

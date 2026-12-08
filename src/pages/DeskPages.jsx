@@ -5,6 +5,7 @@ import { usePos } from '../context/PosContext'
 import { APP_TIME_ZONE, localDateOnly, localYmd, numericText, pkr, typeLabel } from '../utils/format'
 import { preparePrintWindow, printSalesReport } from '../utils/printInvoice'
 import DeskHeader from '../components/layout/DeskHeader'
+import EmptyNote from '../components/EmptyNote'
 import OpenShiftCard from '../components/OpenShiftCard'
 
 function ymd(date) {
@@ -218,7 +219,8 @@ export function StatsPage() {
             {tab === 'days' && (
               <DataTable
                 loading={loading && !sales}
-                empty="Nothing in this range."
+                empty="No sales"
+                emptyEmoji="📅"
                 columns={[
                   { key: 'date', label: 'Date', render: (row) => prettyDay(row.date) },
                   { key: 'bar', label: '', render: (row) => <Bar value={row.sales} max={maxDay} /> },
@@ -232,7 +234,8 @@ export function StatsPage() {
             {tab === 'types' && (
               <DataTable
                 loading={loading && !sales}
-                empty="Nothing in this range."
+                empty="No sales"
+                emptyEmoji="🧾"
                 columns={[
                   { key: 'name', label: 'Order type', clip: true, render: (row) => typeLabel(row.orderType) },
                   { key: 'orders', label: 'Orders', align: 'right', render: (row) => row.orderCount ?? 0 },
@@ -245,7 +248,8 @@ export function StatsPage() {
             {tab === 'payments' && (
               <DataTable
                 loading={loading && !sales}
-                empty="Nothing in this range."
+                empty="No payments"
+                emptyEmoji="💳"
                 columns={[
                   { key: 'name', label: 'Payment', clip: true, render: (row) => row.paymentTypeName || 'Payment' },
                   { key: 'orders', label: 'Orders', align: 'right', render: (row) => row.orderCount ?? 0 },
@@ -258,7 +262,8 @@ export function StatsPage() {
             {(tab === 'menu' || tab === 'variations') && (
               <DataTable
                 loading={loading && !menu}
-                empty="Nothing sold in this range."
+                empty="No items"
+                emptyEmoji="🍽️"
                 caption={menu?.summary ? `${menu.summary.uniqueItems ?? menuRows.length} items · ${menu.summary.totalQuantity ?? 0} sold · ${pkr(menu.summary.totalRevenue)}` : ''}
                 columns={tab === 'variations'
                   ? [
@@ -312,7 +317,7 @@ function Bar({ value, max }) {
   )
 }
 
-function DataTable({ columns, rows, rowKey, empty, loading, caption }) {
+function DataTable({ columns, rows, rowKey, empty, emptyEmoji = '📭', loading, caption }) {
   return (
     <div>
       {caption ? <p className="border-b border-[#eef2f6] px-3.5 py-2 text-[11px] font-medium text-[#64748b]">{caption}</p> : null}
@@ -337,7 +342,9 @@ function DataTable({ columns, rows, rowKey, empty, loading, caption }) {
             ))}
             {!loading && !rows.length && (
               <tr className="is-static">
-                <td colSpan={columns.length} className="py-8 text-center text-sm text-[#64748b]">{empty}</td>
+                <td colSpan={columns.length}>
+                  <EmptyNote emoji={emptyEmoji} title={empty} className="py-8" />
+                </td>
               </tr>
             )}
             {!loading && rows.map((row) => (
@@ -535,7 +542,8 @@ export function ExpensesPage() {
         <section className="mt-3 overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white">
           <DataTable
             loading={loading && !rows.length}
-            empty="No expenses in this range."
+            empty="No expenses"
+            emptyEmoji="💸"
             columns={[
               { key: 'date', label: 'Date', render: (row) => prettyDay(row.expenseDate) },
               { key: 'title', label: 'Title', clip: true, render: (row) => row.title },

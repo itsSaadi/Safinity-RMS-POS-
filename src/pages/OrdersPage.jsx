@@ -7,6 +7,7 @@ import { usePos } from '../context/PosContext'
 import { formatTime, itemsLabel, localDayEnd, localDayStart, orderLabel, pkr, prepLabel, sameDay, typeLabel } from '../utils/format'
 import Badge from '../components/ui/Badge'
 import DealLines from '../components/ui/DealLines'
+import EmptyNote from '../components/EmptyNote'
 import OrderDrawer from '../components/orders/OrderDrawer'
 import PrintInvoiceMenu from '../components/orders/PrintInvoiceMenu'
 
@@ -282,10 +283,7 @@ export default function OrdersPage({ source = 'today' }) {
 
       <div className="mt-4 min-h-0 flex-1 overflow-y-auto pb-20">
         {filtered.length === 0 && (
-          <div className="rounded-[28px] bg-surface px-6 py-16 text-center">
-            <p className="font-display text-3xl">No orders here</p>
-            <p className="text-sm text-muted">{rangeError || (readOnly ? 'Try a different date range.' : 'Change the filters or take a new order.')}</p>
-          </div>
+          <EmptyNote emoji="🧾" title={rangeError || 'No orders'} />
         )}
         {mode === 'cards' ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
@@ -438,7 +436,7 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, canEdit }
               <DealLines source={productById(item.productId) || item} className="mt-0.5 list-disc space-y-0.5 pl-4 text-[11px] font-medium text-muted marker:text-stone-300" />
             </li>
           ))}
-          {!items.length && <li className="text-xs text-muted list-none -ml-4">No items</li>}
+          {!items.length && <li className="text-xs text-muted list-none -ml-4">🍽️ No items</li>}
         </ul>
       </div>
       <p className="shrink-0 truncate px-3 pb-2 text-[11px] text-muted">

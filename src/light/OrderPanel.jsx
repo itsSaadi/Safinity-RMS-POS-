@@ -163,7 +163,7 @@ export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onW
         {cart.lines.length === 0 && (
           <div className="grid place-items-center px-4 py-4 text-center">
             <EmptyBasket className="h-24 w-24" />
-            <p className="mt-1 text-sm font-semibold text-[#0f172a]">The basket is empty</p>
+            <p className="mt-1 text-sm font-semibold text-[#0f172a]">🧺 No items</p>
             <p className="mt-1 text-sm text-[var(--pos-muted)]">{branchGate.closed ? 'The branch is closed.' : 'Tap a product to start this order.'}</p>
           </div>
         )}

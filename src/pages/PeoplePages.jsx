@@ -1,5 +1,6 @@
 import { usePos } from '../context/PosContext'
 import DeskHeader from '../components/layout/DeskHeader'
+import EmptyNote from '../components/EmptyNote'
 
 const statuses = [
   { id: 'free', label: 'Free' },
@@ -11,6 +12,9 @@ export default function RidersPage() {
   return (
     <div className="h-full overflow-y-auto px-4 py-5 pb-24 md:px-8">
       <DeskHeader kicker="More" title="Riders" />
+      {riders.length === 0 ? (
+        <EmptyNote emoji="🛵" title="No riders" className="mt-8" />
+      ) : (
       <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {riders.map((rider) => {
           const jobs = orders.filter((order) => order.rider === rider.name && order.prepStatus !== 'dispatched').length
@@ -33,6 +37,7 @@ export default function RidersPage() {
           )
         })}
       </div>
+      )}
     </div>
   )
 }

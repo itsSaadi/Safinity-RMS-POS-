@@ -10,6 +10,7 @@ import { formatTime, itemsLabel, lineMeta, numericText, orderLabel, prepLabel, s
 import { INVOICE_TYPES, preparePrintWindow, printInvoice } from '../utils/printInvoice'
 import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../printing/printOrder'
 import { usesQzTray } from '../printing/printSettings'
+import EmptyNote from '../components/EmptyNote'
 import Button from './Button'
 import Chip from './Chip'
 import ChoicePicker from '../components/ui/ChoicePicker'
@@ -362,9 +363,10 @@ function CustomerDialog({ close }) {
             className="mt-2 h-12 w-full rounded-[var(--pos-radius)] border border-[var(--pos-border)] px-3 text-sm text-[var(--pos-text)] outline-none focus:border-[var(--pos-accent)]"
           />
         </label>
-        {(searching || hits.length > 0) && (
+        {(searching || hits.length > 0 || searchTerm.length >= 2) && (
           <div className="max-h-40 overflow-y-auto rounded-[var(--pos-radius)] border border-[var(--pos-border)]">
             {searching && <p className="px-3 py-2 text-xs text-[var(--pos-muted)]">Searching…</p>}
+            {!searching && hits.length === 0 && <EmptyNote emoji="👤" title="No customers" className="py-4" />}
             {hits.map((row) => (
               <button
                 key={row.id}
@@ -426,7 +428,7 @@ function RiderDialog({ close }) {
       )}
     >
       {riders.length === 0 ? (
-        <p className="py-8 text-center text-sm text-[var(--pos-muted)]">No riders loaded for this branch.</p>
+        <EmptyNote emoji="🛵" title="No riders" />
       ) : (
         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
           {riders.map((rider) => {
@@ -493,7 +495,7 @@ function WaiterDialog({ close }) {
     >
       <p className="mb-3 text-sm text-[var(--pos-muted)]">Optional. The order taker can assign a waiter to this dine-in table.</p>
       {waiters.length === 0 ? (
-        <p className="py-8 text-center text-sm text-[var(--pos-muted)]">No waiters loaded for this branch.</p>
+        <EmptyNote emoji="🧑‍🍳" title="No waiters" />
       ) : (
         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
           {waiters.map((waiter) => {
@@ -562,7 +564,7 @@ function TableDialog({ close }) {
       )}
     >
       {tables.length === 0 ? (
-        <p className="py-8 text-center text-sm text-[var(--pos-muted)]">No tables loaded for this branch.</p>
+        <EmptyNote emoji="🪑" title="No tables" />
       ) : (
         <div className="space-y-4">
           <div className="flex gap-2 overflow-x-auto pb-1">
@@ -1133,7 +1135,7 @@ function PrintDialog({ close }) {
   return (
     <Modal title="Print ticket" onClose={close} footer={<Button variant="primary" onClick={() => window.print()} disabled={!cart.lines.length}>Print</Button>}>
       <div id="receipt" className="space-y-1 text-sm">
-        {cart.lines.length === 0 && <p className="text-[var(--pos-muted)]">Nothing to print yet.</p>}
+        {cart.lines.length === 0 && <EmptyNote emoji="🧾" title="No items" className="py-6" />}
         {cart.lines.map((line) => (
           <div key={line.id} className="flex justify-between gap-3">
             <div className="min-w-0">
@@ -1173,7 +1175,7 @@ function TicketList({ close, mode }) {
         </Button>
       )}
     >
-      {rows.length === 0 && <p className="text-sm text-[var(--pos-muted)]">Nothing in this list.</p>}
+      {rows.length === 0 && <EmptyNote emoji="🧾" title="No orders" className="py-6" />}
       <ul className="space-y-2">
         {rows.map((order) => (
           <li key={order.id} className="rounded-[var(--pos-radius)] border border-[var(--pos-border)] px-3 py-2">
@@ -1193,6 +1195,7 @@ function TicketList({ close, mode }) {
 function BellDialog({ close }) {
   return (
     <Modal title="Notifications" onClose={close} footer={<Button onClick={close}>Close</Button>}>
+      {notifications.length === 0 ? <EmptyNote emoji="🔔" title="No notifications" className="py-6" /> : (
       <ul className="space-y-3">
         {notifications.map((note) => (
           <li key={note.id}>
@@ -1201,6 +1204,7 @@ function BellDialog({ close }) {
           </li>
         ))}
       </ul>
+      )}
     </Modal>
   )
 }
