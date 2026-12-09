@@ -2,15 +2,13 @@ import { useMemo, useState } from 'react'
 import { Banknote, Check, CreditCard, Smartphone, Wallet, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { resolveTaxPercent, summarize, usePos } from '../../context/PosContext'
-import { lineMeta, numericText, orderLabel, pkr } from '../../utils/format'
+import { cashSuggestions, lineMeta, numericText, orderLabel, pkr } from '../../utils/format'
 import { INVOICE_TYPES, preparePrintWindow, printInvoice } from '../../utils/printInvoice'
 import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../../printing/printOrder'
 import { usesQzTray } from '../../printing/printSettings'
 import Overlay from '../ui/Overlay'
 import DealLines from '../ui/DealLines'
 import { BusySpinner } from '../ui/ModuleLoader'
-
-const quickCash = [1000, 2000, 5000]
 
 export default function CheckoutModal({ onClose }) {
   const navigate = useNavigate()
@@ -45,6 +43,7 @@ export default function CheckoutModal({ onClose }) {
   const cardNum = Number(cardPart) || 0
 
   const change = method === 'cash' ? Math.max(0, receivedNum - totals.total) : 0
+  const suggestions = useMemo(() => cashSuggestions(totals.total), [totals.total])
   const balance = useMemo(() => {
     if (method === 'credit') return Math.max(0, totals.total - receivedNum)
     if (method === 'cash') return Math.max(0, totals.total - receivedNum)
@@ -192,7 +191,7 @@ export default function CheckoutModal({ onClose }) {
                 Print customer
               </button>
             )}
-            <button type="button" onClick={onClose} className="h-12 flex-1 rounded-2xl bg-ink font-bold text-white">New order</button>
+            <button type="button" onClick={onClose} className="h-12 flex-1 rounded-2xl bg-brand font-bold text-white">New order</button>
           </div>
         </div>
       </Overlay>
@@ -257,7 +256,7 @@ export default function CheckoutModal({ onClose }) {
                 {method === 'cash' && (
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => setReceived(String(totals.total))} className="rounded-full bg-soft px-3 py-2 text-xs font-bold">Exact</button>
-                    {quickCash.map((amount) => (
+                    {suggestions.map((amount) => (
                       <button key={amount} type="button" onClick={() => setReceived(String(amount))} className="rounded-full bg-soft px-3 py-2 text-xs font-bold">{pkr(amount)}</button>
                     ))}
                   </div>

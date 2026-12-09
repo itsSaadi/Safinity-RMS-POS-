@@ -77,7 +77,7 @@ function FilterChip({ active, onClick, children }) {
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex h-7 shrink-0 items-center rounded-full px-2.5 text-[10px] font-bold uppercase leading-none tracking-wide ${active ? 'bg-[#0f172a] text-white' : 'border border-[#e2e8f0] bg-white text-[#334155]'}`}
+      className={`inline-flex h-7 shrink-0 items-center rounded-full px-2.5 text-[10px] font-bold uppercase leading-none tracking-wide ${active ? 'bg-brand text-white' : 'border border-[#e2e8f0] bg-white text-[#334155]'}`}
     >
       {children}
     </button>
@@ -176,7 +176,7 @@ export default function OrdersPage({ source = 'today' }) {
       if (type !== 'all' && order.type !== type && channelFromOrderCode(order.type) !== channelFromOrderCode(type)) return false
       if (payment !== 'all' && order.paymentStatus !== payment) return false
       if (prep !== 'all' && flowStatus(order.prepStatus) !== prep) return false
-      if (!readOnly && !sameDay(order.createdAt, new Date())) return false
+      // Today keeps unpaid carry-over after day close — do not hide by calendar date.
       if (readOnly) {
         const start = localDayStart(from || to || today)
         const end = localDayEnd(to || from || today)
@@ -216,10 +216,10 @@ export default function OrdersPage({ source = 'today' }) {
           Refresh
         </button>
         <div className="flex h-10 shrink-0 items-center rounded-full border border-[#e2e8f0] bg-white p-1">
-          <button type="button" aria-label="Cards" onClick={() => setMode('cards')} className={`grid h-8 w-8 place-items-center rounded-full ${mode === 'cards' ? 'bg-[#0f172a] text-white' : 'text-[#64748b]'}`}>
+          <button type="button" aria-label="Cards" onClick={() => setMode('cards')} className={`grid h-8 w-8 place-items-center rounded-full ${mode === 'cards' ? 'bg-brand text-white' : 'text-[#64748b]'}`}>
             <LayoutGrid size={15} />
           </button>
-          <button type="button" aria-label="Table" onClick={() => setMode('table')} className={`grid h-8 w-8 place-items-center rounded-full ${mode === 'table' ? 'bg-[#0f172a] text-white' : 'text-[#64748b]'}`}>
+          <button type="button" aria-label="Table" onClick={() => setMode('table')} className={`grid h-8 w-8 place-items-center rounded-full ${mode === 'table' ? 'bg-brand text-white' : 'text-[#64748b]'}`}>
             <Rows3 size={15} />
           </button>
         </div>
@@ -336,7 +336,16 @@ export default function OrdersPage({ source = 'today' }) {
                       <td className="px-4 py-3">{formatTime(order.createdAt)}</td>
                       <td className="px-4 py-3">{typeLabel(order.type)}</td>
                       <td className={`px-4 py-3 font-bold ${unpaid ? 'text-[#991b1b]' : ''}`}>{pkr(order.amount)}</td>
-                      <td className="px-4 py-3"><Badge tone={order.paymentStatus}>{order.paymentStatus}</Badge></td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Badge tone={order.paymentStatus}>{order.paymentStatus}</Badge>
+                          {order.isOngoing && !readOnly ? (
+                            <span className="rounded-full bg-[#fff7ed] px-2 py-0.5 text-[10px] font-bold uppercase text-[#c2410c]">
+                              {order.ongoingLabel || 'Ongoing order'}
+                            </span>
+                          ) : null}
+                        </div>
+                      </td>
                       <td className="px-4 py-3"><Badge tone={order.prepStatus}>{prepLabel(order.prepStatus)}</Badge></td>
                       <td className="px-4 py-3">
                         {!canAct ? (
@@ -417,6 +426,11 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, deskActio
         <div className="mt-1.5 flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap gap-1">
             <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${order.paymentStatus === 'paid' ? 'bg-[#16a34a] text-white' : 'bg-[#dc2626] text-white'}`}>{order.paymentStatus}</span>
+            {order.isOngoing && !readOnly ? (
+              <span className="rounded-full bg-[#fff7ed] px-2 py-0.5 text-[10px] font-bold uppercase text-[#c2410c]">
+                {order.ongoingLabel || 'Ongoing order'}
+              </span>
+            ) : null}
             {!canAct ? <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{prepLabel(order.prepStatus)}</span> : null}
             <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{typeLabel(order.type)}</span>
             {order.source ? <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{order.source}</span> : null}

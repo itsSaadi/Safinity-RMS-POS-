@@ -517,6 +517,24 @@ export async function fetchOrders(params = {}) {
   return api(`/orders?${query}`)
 }
 
+/** External Tab / Web / Mobile tickets waiting for accept or reject. */
+export async function fetchPendingOrders({ branchId, restaurantId, page, limit = 50 } = {}) {
+  const query = new URLSearchParams({ branchId: String(branchId), limit: String(limit) })
+  if (restaurantId) query.set('restaurantId', String(restaurantId))
+  if (page) query.set('page', String(page))
+  return api(`/orders/pending?${query}`, { fresh: true })
+}
+
+export async function reviewPendingOrder(id, { action, reason } = {}) {
+  return api(`/orders/${id}/review`, {
+    method: 'POST',
+    body: JSON.stringify({
+      action,
+      ...(action === 'reject' ? { reason: String(reason || '').trim() } : {}),
+    }),
+  })
+}
+
 /** Every order in a createdAt range. Pages until a short page, capped at 20 pages. */
 export async function fetchOrdersInRange({ branchId, restaurantId, from, to, limit = 100 } = {}) {
   const rows = []
@@ -558,7 +576,10 @@ export function isPackedOrder(order) {
   return !cancelled && paid && dispatched
 }
 
-/** Today's list keeps an order until it is both paid and dispatched. Cancelled orders leave immediately. */
+/**
+ * Today's board drops cancelled + completed (paid and dispatched).
+ * Unpaid tickets stay — including carry-over after the branch day ends.
+ */
 export function isClosedOnToday(order) {
   if (!order) return true
   const status = String(order.apiStatus || '').toUpperCase()
@@ -633,6 +654,16 @@ export function mapOrder(row, extras = {}) {
   const total = Number(row.total) || 0
   const amountPaid = Number(row.amountPaid) || 0
   const paymentStatus = String(row.paymentStatus || 'UNPAID').toLowerCase()
+  const apiStatus = String(row.status || 'PENDING').toUpperCase()
+  const prepStatus = apiStatusToPrep(row.status)
+  const cancelled = apiStatus === 'CANCELLED' || prepStatus === 'cancelled'
+  const dispatched = apiStatus === 'DISPATCHED' || prepStatus === 'dispatched'
+  const isOngoing = row.isOngoing != null
+    ? Boolean(row.isOngoing)
+    : !cancelled && !(paymentStatus === 'paid' && dispatched)
+  const ongoingLabel = row.ongoingLabel != null
+    ? (row.ongoingLabel || null)
+    : (isOngoing ? 'Ongoing order' : null)
   const address = row.deliveryAddress || {}
   const noteLines = String(row.notes || '').split('\n')
   const guestLine = noteLines.find((line) => /^Guest:\s+\S/.test(line))
@@ -658,6 +689,9 @@ export function mapOrder(row, extras = {}) {
     addressLng: address.lng ?? '',
     externalRef: address.notes || '',
     paymentStatus,
+    isOngoing,
+    ongoingLabel,
+    lifecycle: row.lifecycle || (cancelled ? 'CANCELLED' : isOngoing ? 'ONGOING' : 'COMPLETED'),
     paymentMethod: paymentKindFromName(row.paymentTypeName),
     paymentTypeId: row.paymentTypeId ? String(row.paymentTypeId) : '',
     paymentTypeName: row.paymentTypeName || '',
@@ -667,8 +701,8 @@ export function mapOrder(row, extras = {}) {
     balance: Math.max(0, total - amountPaid),
     amount: total,
     amountReturn: Number(row.amountReturn) || 0,
-    prepStatus: apiStatusToPrep(row.status),
-    apiStatus: String(row.status || 'PENDING').toUpperCase(),
+    prepStatus,
+    apiStatus,
     taxInclusive: Boolean(row.taxInclusive),
     taxPercent: Number(row.taxPercent) || 0,
     taxAmount: Number(row.taxAmount) || 0,

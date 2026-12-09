@@ -1,14 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { usePos } from '../../context/PosContext'
 import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../../printing/printOrder'
 import { usesQzTray } from '../../printing/printSettings'
 import { preparePrintWindow } from '../../utils/printInvoice'
-import { lineMeta, numericText, orderLabel, pkr, typeLabel } from '../../utils/format'
+import { cashSuggestions, numericText, orderLabel, pkr, typeLabel } from '../../utils/format'
 import { BusySpinner } from '../ui/ModuleLoader'
-
-const quickCash = [1000, 2000, 5000]
 
 export default function CollectPayment() {
   const { collectingId } = usePos()
@@ -32,6 +30,11 @@ function CollectForm({ orderId }) {
   const [creditName, setCreditName] = useState(order?.customer || '')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const suggestions = useMemo(() => cashSuggestions(due), [due])
+
+  useEffect(() => {
+    setReceived(String(due))
+  }, [due])
 
   if (!order) return null
 
@@ -93,7 +96,7 @@ function CollectForm({ orderId }) {
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
       <button type="button" aria-label="Close" className="absolute inset-0 bg-ink/45 backdrop-blur-[2px]" onClick={cancelCollect} />
-      <div role="dialog" aria-modal="true" aria-label={`Pay ${orderLabel(order)}`} className="relative flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-surface text-ink shadow-dock">
+      <div role="dialog" aria-modal="true" aria-label={`Pay ${orderLabel(order)}`} className="relative flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-surface text-ink shadow-dock">
         <div className="flex items-start justify-between gap-3 px-5 pb-2 pt-4">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-orange-500">{typeLabel(order.type)} · {order.customer || 'Walk-in'}</p>
@@ -104,66 +107,53 @@ function CollectForm({ orderId }) {
             <X size={18} />
           </button>
         </div>
-        <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto px-5 py-3 md:grid-cols-2">
-          <div className="space-y-2 text-sm">
-            {order.items.map((item) => (
-              <div key={item.id} className="flex justify-between gap-3">
-                <span>
-                  {item.qty} × {item.name}
-                  {lineMeta(item) ? <span className="block text-xs text-muted">{lineMeta(item)}</span> : null}
-                </span>
-                <span className="font-semibold">{pkr(item.unitPrice * item.qty)}</span>
-              </div>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-3">
+          <p className="text-2xl font-extrabold">{pkr(due)}</p>
+          <div className="grid grid-cols-2 gap-2">
+            {methods.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setMethod(item.kind)
+                  setPaymentTypeId(item.id)
+                  setError('')
+                }}
+                className={`h-12 rounded-2xl text-sm font-bold ${method === item.kind ? 'bg-[#16a34a] text-white' : 'bg-soft'}`}
+              >
+                {item.label}
+              </button>
             ))}
-            <p className="border-t border-line pt-2 text-lg font-bold">{pkr(due)}</p>
           </div>
-          <div className="space-y-3">
+          {(method === 'cash' || method === 'credit') && (
+            <>
+              <Field label={method === 'cash' ? 'Amount received' : 'Amount received now'} value={received} onChange={(next) => setReceived(numericText(next))} />
+              {method === 'cash' && (
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setReceived(String(due))} className="h-10 rounded-full bg-soft px-3 text-xs font-bold">Exact</button>
+                  {suggestions.map((amount) => (
+                    <button key={amount} type="button" onClick={() => setReceived(String(amount))} className="h-10 rounded-full bg-soft px-3 text-xs font-bold">{pkr(amount)}</button>
+                  ))}
+                </div>
+              )}
+              {method === 'cash' && <p className="text-sm text-muted">Change {pkr(change)}</p>}
+            </>
+          )}
+          {method === 'mixed' && (
             <div className="grid grid-cols-2 gap-2">
-              {methods.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setMethod(item.kind)
-                    setPaymentTypeId(item.id)
-                    setError('')
-                  }}
-                  className={`h-12 rounded-2xl text-sm font-bold ${method === item.kind ? 'bg-[#16a34a] text-white' : 'bg-soft'}`}
-                >
-                  {item.label}
-                </button>
-              ))}
+              <Field label="Cash" value={cashPart} onChange={(next) => setCashPart(numericText(next))} />
+              <Field label="Card" value={cardPart} onChange={(next) => setCardPart(numericText(next))} />
             </div>
-            {(method === 'cash' || method === 'credit') && (
-              <>
-                <Field label={method === 'cash' ? 'Amount received' : 'Amount received now'} value={received} onChange={(next) => setReceived(numericText(next))} />
-                {method === 'cash' && (
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => setReceived(String(due))} className="h-10 rounded-full bg-soft px-3 text-xs font-bold">Exact</button>
-                    {quickCash.map((amount) => (
-                      <button key={amount} type="button" onClick={() => setReceived(String(amount))} className="h-10 rounded-full bg-soft px-3 text-xs font-bold">{pkr(amount)}</button>
-                    ))}
-                  </div>
-                )}
-                {method === 'cash' && <p className="text-sm text-muted">Change {pkr(change)}</p>}
-              </>
-            )}
-            {method === 'mixed' && (
-              <div className="grid grid-cols-2 gap-2">
-                <Field label="Cash" value={cashPart} onChange={(next) => setCashPart(numericText(next))} />
-                <Field label="Card" value={cardPart} onChange={(next) => setCardPart(numericText(next))} />
-              </div>
-            )}
-            {(method === 'easypaisa' || method === 'jazzcash') && (
-              <>
-                <Field label="Wallet number" value={wallet} onChange={setWallet} />
-                <Field label="Transaction id" value={txn} onChange={setTxn} />
-              </>
-            )}
-            {method === 'card' && <Field label="Approval code" value={txn} onChange={setTxn} />}
-            {method === 'credit' && <Field label="Account name" value={creditName} onChange={setCreditName} />}
-            {error && <p className="text-sm font-bold text-red-500">{error}</p>}
-          </div>
+          )}
+          {(method === 'easypaisa' || method === 'jazzcash') && (
+            <>
+              <Field label="Wallet number" value={wallet} onChange={setWallet} />
+              <Field label="Transaction id" value={txn} onChange={setTxn} />
+            </>
+          )}
+          {method === 'card' && <Field label="Approval code" value={txn} onChange={setTxn} />}
+          {method === 'credit' && <Field label="Account name" value={creditName} onChange={setCreditName} />}
+          {error && <p className="text-sm font-bold text-red-500">{error}</p>}
         </div>
         <div className="flex justify-end gap-2 border-t border-line px-5 py-4">
           <button type="button" onClick={cancelCollect} className="h-12 rounded-2xl bg-soft px-4 text-sm font-bold">Cancel</button>

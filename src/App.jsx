@@ -4,6 +4,7 @@ import { MotionConfig } from 'framer-motion'
 import { AlertCircle } from 'lucide-react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { restaurant } from './data/catalog'
+import { branchLogoUrl, MAIN_LOGO } from './components/BranchLogo'
 import { PosProvider, usePos } from './context/PosContext'
 import { useLayout } from './layoutPref'
 import LightCounter from './light/LightCounter'
@@ -42,7 +43,7 @@ function DeskNotice({ message }) {
   const saved = /not reachable|saved data|cached/i.test(message)
 
   return createPortal(
-    <div className="fixed inset-0 z-[90] grid place-items-center bg-[#0f172a]/35 p-4" onClick={close}>
+    <div className="fixed inset-0 z-[90] grid place-items-center bg-brand/35 p-4" onClick={close}>
       <div
         role="alertdialog"
         aria-labelledby="desk-notice-title"
@@ -57,7 +58,7 @@ function DeskNotice({ message }) {
           {saved ? 'Working from saved data' : 'Notice'}
         </h2>
         <p id="desk-notice-body" className="mt-1 text-sm leading-relaxed text-[#64748b]">{message}</p>
-        <button type="button" onClick={close} className="mt-5 h-11 w-full rounded-2xl bg-[#0f172a] text-sm font-semibold text-white">
+        <button type="button" onClick={close} className="mt-5 h-11 w-full rounded-2xl bg-brand text-sm font-semibold text-white">
           Continue
         </button>
       </div>
@@ -72,12 +73,29 @@ function Permit({ permission, children }) {
   return children
 }
 
+function setTabIcon(href) {
+  const src = String(href || MAIN_LOGO).trim() || MAIN_LOGO
+  let link = document.getElementById('app-favicon')
+  if (!link) {
+    link = document.createElement('link')
+    link.id = 'app-favicon'
+    link.rel = 'icon'
+    document.head.appendChild(link)
+  }
+  link.type = /\.svg(\?|$)/i.test(src) ? 'image/svg+xml' : 'image/png'
+  if (link.getAttribute('href') !== src) link.href = src
+}
+
 function ShiftGate() {
   const { user, booting, signIn, deskError, branches, branchId, branchLabel, selectBranch, can } = usePos()
 
   useEffect(() => {
     document.title = branchLabel ? `${branchLabel} · Safinity RMS` : 'Safinity RMS'
   }, [branchLabel])
+
+  useEffect(() => {
+    setTabIcon(branchLogoUrl(user))
+  }, [user?.branch?.logoUrl, user?.branch?.logo, user?.restaurant?.logoUrl, user?.restaurant?.logo, branchId])
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -138,7 +156,7 @@ function ShiftGate() {
   return (
     <div className="grid h-dvh place-items-center bg-bg px-6">
       <div className="w-full max-w-sm rounded-3xl bg-surface px-6 py-8 text-center shadow-card">
-        <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-orange-500 font-display text-2xl text-white">O</span>
+        <img src="/main-logo.icon.png" alt="" className="mx-auto h-14 w-14 rounded-2xl bg-white object-contain" />
         <p className="mt-4 text-[11px] font-bold uppercase tracking-[0.18em] text-orange-500">{restaurant.name}</p>
         <h1 className="mt-2 font-display text-3xl leading-none">Sign in</h1>
         <p className="mt-2 text-sm text-muted">Use your RMS account. Menu loads from the live API.</p>

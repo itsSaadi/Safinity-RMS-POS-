@@ -3,9 +3,9 @@
   --pos-bg-to: #f6f9ff;
   --pos-surface: #ffffff;
   --pos-border: #d9e4f5;
-  --pos-accent: #1e293b;
-  --pos-accent-hover: #0f172a;
-  --pos-dark: #1e293b;
+  --pos-accent: var(--brand, #1e293b);
+  --pos-accent-hover: var(--brand-dark, #0f172a);
+  --pos-dark: var(--brand, #1e293b);
   --pos-success: #15803d;
   --pos-danger: #dc2626;
   --pos-text: #0f172a;

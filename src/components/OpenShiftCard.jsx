@@ -72,7 +72,7 @@ export default function OpenShiftCard() {
       <button
         type="submit"
         disabled={busy}
-        className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-2xl bg-[#0f172a] text-sm font-bold text-white disabled:opacity-40"
+        className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-2xl bg-brand text-sm font-bold text-white disabled:opacity-40"
       >
         {busy ? <span className="inline-flex items-center justify-center gap-2"><BusySpinner /> Open shift</span> : 'Open shift'}
       </button>

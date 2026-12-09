@@ -3,10 +3,11 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { Bell, ChefHat, ClipboardList, Home, LayoutGrid, LogOut, Maximize2, Minimize2, RefreshCw } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { employee, restaurant } from '../../data/catalog'
-import { notifications } from '../../data/seed'
+import BrandColorPicker from '../BrandColorPicker'
 import BranchHours from '../BranchHours'
 import BranchLogo from '../BranchLogo'
 import OfflineToggle from '../OfflineToggle'
+import { PendingBellBadge, PendingOrdersPanel, usePendingOrders } from '../orders/PendingOrdersInbox'
 import { usePos } from '../../context/PosContext'
 import { useLayout } from '../../layoutPref'
 import { formatClock, formatDate } from '../../utils/format'
@@ -33,6 +34,7 @@ function useNavLinks() {
 
 export default function TopBar() {
   const { theme, signOut, user, branchLabel, refreshDesk, refreshing } = usePos()
+  const pending = usePendingOrders()
   const navLinks = useNavLinks()
   const lightBar = useLayout() === 'light' && theme !== 'dark'
   const person = user?.name || employee.name
@@ -61,16 +63,13 @@ export default function TopBar() {
   return (
     <header className={`relative z-40 grid h-14 shrink-0 grid-cols-[auto_1fr_auto] items-center gap-3 px-3 md:px-4 ${lightBar ? 'border-b border-line bg-white/85 text-ink backdrop-blur-md' : 'bg-nav text-white'}`}>
       <div className="flex items-center gap-2">
-        <BranchLogo
-          size={36}
-          className="rounded-xl"
-          fallback={<span className="grid h-9 w-9 place-items-center rounded-xl bg-orange-500 font-display text-xl text-white">S</span>}
-        />
+        <BranchLogo size={36} className="rounded-xl" />
         <div className="leading-tight">
           <p className="font-display text-lg tracking-tight">{branchLabel || 'Safinity RMS'}</p>
           {branchLabel && <p className={`text-[10px] uppercase tracking-[0.22em] ${lightBar ? 'text-muted' : 'text-white/45'}`}>Safinity RMS</p>}
         </div>
         <BranchHours size="sm" />
+        <BrandColorPicker />
       </div>
 
       <nav className="hidden items-center justify-self-center gap-1 rounded-full bg-white/5 p-1 lg:flex">
@@ -101,9 +100,17 @@ export default function TopBar() {
         <IconButton light={lightBar} label="Refresh menu" onClick={() => refreshDesk()} disabled={refreshing}>
           <RefreshCw size={18} className={refreshing ? 'animate-spin' : ''} />
         </IconButton>
-        <IconButton light={lightBar} label="Notifications" onClick={() => setOpen(open === 'bell' ? null : 'bell')}>
+        <IconButton
+          light={lightBar}
+          label="Notifications"
+          onClick={() => {
+            const next = open === 'bell' ? null : 'bell'
+            setOpen(next)
+            if (next === 'bell') pending.refresh({ silent: false })
+          }}
+        >
           <Bell size={18} />
-          <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-orange-500" />
+          <PendingBellBadge />
         </IconButton>
         <IconButton light={lightBar} label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={toggleFull}>
           {full ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
@@ -121,15 +128,9 @@ export default function TopBar() {
         {open === 'bell' && (
           <Panel onClose={() => setOpen(null)}>
             <p className="px-4 pb-2 pt-4 text-xs font-bold uppercase tracking-[0.16em] text-muted">Notifications</p>
-            {notifications.map((note) => (
-              <div key={note.id} className="border-t border-line px-4 py-3">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-sm font-bold">{note.title}</p>
-                  <span className="text-[11px] text-muted">{note.time}</span>
-                </div>
-                <p className="mt-1 text-sm text-muted">{note.body}</p>
-              </div>
-            ))}
+            <div className="max-h-[min(70vh,420px)] overflow-y-auto border-t border-line px-4 py-3">
+              <PendingOrdersPanel />
+            </div>
           </Panel>
         )}
         {open === 'profile' && (
@@ -175,7 +176,7 @@ function Panel({ children, onClose }) {
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 8 }}
-      className="absolute right-4 top-12 w-[min(92vw,320px)] overflow-hidden rounded-2xl border border-line bg-surface text-ink shadow-dock"
+      className="absolute right-4 top-12 w-[min(92vw,380px)] overflow-hidden rounded-2xl border border-line bg-surface text-ink shadow-dock"
     >
       {children}
       <button type="button" onClick={onClose} className="w-full border-t border-line py-3 text-sm font-semibold text-muted">

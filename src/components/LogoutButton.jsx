@@ -32,7 +32,7 @@ export default function LogoutButton({ size = 'md' }) {
         Log out
       </button>
       {open && createPortal(
-        <div className="fixed inset-0 z-[90] grid place-items-center bg-[#0f172a]/35 p-4" onClick={() => !busy && setOpen(false)}>
+        <div className="fixed inset-0 z-[90] grid place-items-center bg-brand/35 p-4" onClick={() => !busy && setOpen(false)}>
           <div
             role="dialog"
             aria-labelledby="logout-title"

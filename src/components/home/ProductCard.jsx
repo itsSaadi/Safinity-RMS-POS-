@@ -31,7 +31,7 @@ export default function ProductCard({ product, onOpen }) {
           aria-label={`Add ${product.name}`}
           disabled={!product.available}
           onClick={() => onOpen(product)}
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-ink text-white transition enabled:hover:bg-orange-500 disabled:opacity-30"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand text-white transition enabled:hover:bg-orange-500 disabled:opacity-30"
         >
           <Plus size={16} />
         </button>

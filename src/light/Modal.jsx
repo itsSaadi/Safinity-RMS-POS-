@@ -37,7 +37,7 @@ export default function Modal({ title, onClose, children, footer, wide = false }
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
-      <button type="button" aria-label="Close" className="pos-fade absolute inset-0 bg-[#0f172a]/40 backdrop-blur-[2px]" onClick={onClose} />
+      <button type="button" aria-label="Close" className="pos-fade absolute inset-0 bg-brand/40 backdrop-blur-[2px]" onClick={onClose} />
       <div
         ref={card}
         role="dialog"

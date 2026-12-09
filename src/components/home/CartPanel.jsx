@@ -349,7 +349,7 @@ function ChipRow({ label, options, value, onChange }) {
               type="button"
               disabled={disabled}
               onClick={() => { if (!disabled) onChange(id) }}
-              className={`rounded-full px-3 py-1.5 text-xs font-bold ${disabled ? 'cursor-not-allowed bg-soft text-muted opacity-45' : value === id ? 'bg-ink text-white' : 'bg-soft text-ink'}`}
+              className={`rounded-full px-3 py-1.5 text-xs font-bold ${disabled ? 'cursor-not-allowed bg-soft text-muted opacity-45' : value === id ? 'bg-brand text-white' : 'bg-soft text-ink'}`}
             >
               {text}
             </button>

@@ -15,6 +15,7 @@ import CustomizeModal from '../components/home/CustomizeModal'
 import CheckoutModal from '../components/home/CheckoutModal'
 import FoodImage from '../components/ui/FoodImage'
 import ModuleLoader from '../components/ui/ModuleLoader'
+import { buildLine, needsChoices } from '../light/line'
 
 export default function HomePage() {
   const { cart, addLine, updateLine, recentIds, products, productById, user, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, menuLoading, shiftRequired, currentShift } = usePos()
@@ -43,7 +44,11 @@ export default function HomePage() {
   const openProduct = (product) => {
     if (branchGate.closed) return
     if (!product?.available) return
-    setEditor({ product, line: null })
+    if (needsChoices(product)) {
+      setEditor({ product, line: null })
+      return
+    }
+    addLine(buildLine(product))
   }
 
   const editLine = (line) => {
@@ -144,7 +149,7 @@ export default function HomePage() {
       <button
         type="button"
         onClick={() => setCartOpen(true)}
-        className="fixed bottom-20 right-4 z-30 flex h-14 items-center gap-2 rounded-full bg-ink px-5 font-extrabold text-white shadow-dock xl:hidden"
+        className="fixed bottom-20 right-4 z-30 flex h-14 items-center gap-2 rounded-full bg-brand px-5 font-extrabold text-white shadow-dock xl:hidden"
       >
         <ShoppingBag size={18} />
         {totals.count} · {pkr(totals.total)}

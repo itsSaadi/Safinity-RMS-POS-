@@ -28,6 +28,8 @@ export default {
         cream: 'rgb(var(--cream) / <alpha-value>)',
         good: 'rgb(var(--good) / <alpha-value>)',
         warn: 'rgb(var(--warn) / <alpha-value>)',
+        brand: 'rgb(var(--brand-rgb) / <alpha-value>)',
+        'brand-dark': 'rgb(var(--brand-dark-rgb) / <alpha-value>)',
       },
       opacity: {
         8: '0.08',

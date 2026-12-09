@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Pencil, Plus, Printer, Trash2 } from 'lucide-react'
 import { asList, createExpense, deleteExpense, fetchCashClosingSummary, fetchExpenses, fetchMenuConsumed, fetchSalesReport, fetchShiftCloseSummary, getStoredRead, isCashier, postCashClosing, setCashOpeningFloat, setStoredRead, updateExpense } from '../api'
 import { usePos } from '../context/PosContext'
@@ -40,7 +40,7 @@ function DateRange({ preset, from, to, onPreset, onFrom, onTo }) {
           key={id}
           type="button"
           onClick={() => onPreset(id)}
-          className={`h-8 rounded-full px-3 text-xs font-semibold capitalize ${preset === id ? 'bg-[#1e293b] text-white' : 'bg-white text-[#334155]'}`}
+          className={`h-8 rounded-full px-3 text-xs font-semibold capitalize ${preset === id ? 'bg-brand text-white' : 'bg-white text-[#334155]'}`}
         >
           {id === 'today' ? 'Today' : id === 'week' ? 'This week' : 'This month'}
         </button>
@@ -86,10 +86,10 @@ function useDateRange(lockedToday = false) {
   }
 }
 
-const fieldClass = 'h-9 w-full rounded-xl border border-line bg-white px-2.5 text-sm font-medium text-ink outline-none focus:border-[#1e293b]'
+const fieldClass = 'h-9 w-full rounded-xl border border-line bg-white px-2.5 text-sm font-medium text-ink outline-none focus:border-brand'
 
 export function StatsPage() {
-  const { branchId, branchLabel, toast, can, user } = usePos()
+  const { branchId, branchLabel, toast, can, user, currentShift } = usePos()
   const cashier = isCashier(user)
   const range = useDateRange(cashier)
   const [tab, setTab] = useState('menu')
@@ -97,18 +97,23 @@ export function StatsPage() {
   const [menu, setMenu] = useState(null)
   const [loading, setLoading] = useState(false)
   const allowed = can('report:read') || cashier
+  const toastRef = useRef(toast)
+  toastRef.current = toast
 
   useEffect(() => {
     if (!branchId || !allowed || !range.from || !range.to || range.from > range.to) return undefined
     const key = `stats:${branchId}|${range.from}|${range.to}`
     const hit = getStoredRead(key)
+    // Show last snapshot immediately, but always refetch on visit / range change.
     if (hit?.data) {
       setSales(hit.data.sales || null)
       setMenu(hit.data.menu || null)
-      if (Date.now() - hit.savedAt < 60_000) return undefined
+    } else {
+      setSales(null)
+      setMenu(null)
     }
     let stop = false
-    setLoading(!hit?.data)
+    setLoading(true)
     Promise.all([
       fetchSalesReport({ branchId, from: range.from, to: range.to }),
       fetchMenuConsumed({ branchId, from: range.from, to: range.to }),
@@ -119,10 +124,12 @@ export function StatsPage() {
       setMenu(next.menu)
       setStoredRead(key, next)
     }).catch((error) => {
-      if (stop || hit?.data) return
-      setSales(null)
-      setMenu(null)
-      toast(error.message || 'Could not load the report', 'bad')
+      if (stop) return
+      if (!hit?.data) {
+        setSales(null)
+        setMenu(null)
+      }
+      toastRef.current(error.message || 'Could not load the report', 'bad')
     }).finally(() => {
       if (!stop) setLoading(false)
     })
@@ -158,16 +165,72 @@ export function StatsPage() {
       }
     }
     try {
+      let shiftDetails = sales?.shiftDetails
+        || sales?.currentShift
+        || (currentShift ? {
+          id: currentShift.id || currentShift._id,
+          openedByName: currentShift.openedByName || user?.name,
+          openedAt: currentShift.openedAt,
+          closedAt: currentShift.closedAt,
+          openingBalance: currentShift.openingBalance,
+          workingHours: currentShift.workingHours,
+        } : null)
+
+      let drawer = sales?.drawer || sales?.cashDrawer || sales?.cashClosing || null
+      const openShiftId = String(currentShift?.id || currentShift?._id || '')
+      if (!drawer && openShiftId) {
+        try {
+          const closeSummary = await fetchShiftCloseSummary(openShiftId)
+          const opening = Number(closeSummary?.openingFloat ?? currentShift?.openingBalance) || 0
+          const cashSales = Number(closeSummary?.cashSales) || 0
+          const expected = Number(closeSummary?.expected) || 0
+          drawer = {
+            startingBalance: opening,
+            openingFloat: opening,
+            cashSales,
+            cashExpenses: closeSummary?.cashExpenses,
+            systemCash: opening + cashSales,
+            expectedClosingCash: expected,
+            expected,
+          }
+          if (closeSummary?.shift) {
+            shiftDetails = {
+              ...(shiftDetails || {}),
+              id: closeSummary.shift.id || closeSummary.shift._id || openShiftId,
+              openedByName: closeSummary.shift.openedByName || shiftDetails?.openedByName || user?.name,
+              openedAt: closeSummary.shift.openedAt || shiftDetails?.openedAt,
+              closedAt: closeSummary.shift.closedAt || shiftDetails?.closedAt,
+              openingBalance: opening,
+            }
+          }
+        } catch {
+          // Drawer section stays omitted when close-summary is unavailable.
+        }
+      }
+
       printSalesReport({
         cashier: user?.name || 'Cashier',
         branch: branchLabel,
-        logoUrl: user?.branch?.logoUrl || '',
+        logoUrl: user?.branch?.logoUrl || user?.restaurant?.logoUrl || `${window.location.origin}/main-logo.icon.png`,
         from: range.from,
         to: range.to,
         summary,
         expenses,
-        items: menu?.items || [],
+        items: menu?.items || sales?.topMenuItems || [],
         payments: sales?.byPaymentType || [],
+        byPaymentType: sales?.byPaymentType || [],
+        byOrderType: sales?.byOrderType || [],
+        bySource: sales?.bySource || sales?.channelSales || [],
+        channelSales: sales?.channelSales || [],
+        cashOrders: sales?.cashOrders || [],
+        cashOrdersSummary: sales?.cashOrdersSummary || null,
+        creditOrders: sales?.creditOrders || [],
+        tips: sales?.tips || sales?.waiterTips || null,
+        wastedItems: sales?.wastedItems || menu?.wastedItems || [],
+        returnedItems: sales?.returnedItems || menu?.returnedItems || [],
+        drawer,
+        shiftDetails,
+        foodpandaNote: sales?.foodpandaNote || summary.foodpandaNote || '',
       }, win)
     } catch (error) {
       if (win && !win.closed) win.close()
@@ -182,7 +245,7 @@ export function StatsPage() {
         kicker="More"
         title="Stats"
         action={allowed && branchId ? (
-          <button type="button" onClick={printReport} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#1e293b] px-3 text-xs font-semibold text-white">
+          <button type="button" onClick={printReport} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-brand px-3 text-xs font-semibold text-white">
             <Printer size={13} />
             Print report
           </button>
@@ -211,7 +274,7 @@ export function StatsPage() {
               ['types', 'Order type'],
               ['payments', 'Payment'],
             ].map(([id, label]) => (
-              <button key={id} type="button" onClick={() => setTab(id)} className={`h-8 rounded-full px-3 text-xs font-semibold ${tab === id ? 'bg-[#1e293b] text-white' : 'bg-white text-[#334155]'}`}>
+              <button key={id} type="button" onClick={() => setTab(id)} className={`h-8 rounded-full px-3 text-xs font-semibold ${tab === id ? 'bg-brand text-white' : 'bg-white text-[#334155]'}`}>
                 {label}
               </button>
             ))}
@@ -313,7 +376,7 @@ function Bar({ value, max }) {
   const width = max > 0 ? Math.max(0, Math.min(100, ((Number(value) || 0) / max) * 100)) : 0
   return (
     <span className="block h-1.5 w-full overflow-hidden rounded-full bg-[#f1f5f9]">
-      <span className="block h-full rounded-full bg-[#1e293b]" style={{ width: `${width}%` }} />
+      <span className="block h-full rounded-full bg-brand" style={{ width: `${width}%` }} />
     </span>
   )
 }
@@ -500,7 +563,7 @@ export function ExpensesPage() {
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold tabular-nums text-[#0f172a]">{pkr(total)}</span>
             {branchId && canCreate && (
-              <button type="button" onClick={openCreate} className="inline-flex h-8 items-center gap-1 rounded-full bg-[#1e293b] px-3 text-xs font-semibold text-white">
+              <button type="button" onClick={openCreate} className="inline-flex h-8 items-center gap-1 rounded-full bg-brand px-3 text-xs font-semibold text-white">
                 <Plus size={13} /> New expense
               </button>
             )}
@@ -533,7 +596,7 @@ export function ExpensesPage() {
             <button type="button" onClick={closeForm} className="h-9 rounded-xl bg-[#f1f5f9] px-3 text-xs font-semibold text-[#334155]">
               Cancel
             </button>
-            <button type="submit" disabled={saving} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1e293b] px-3 text-xs font-semibold text-white disabled:opacity-60">
+            <button type="submit" disabled={saving} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-brand px-3 text-xs font-semibold text-white disabled:opacity-60">
               {saving ? <><BusySpinner /> {editing ? 'Update' : 'Save'}</> : (editing ? 'Update' : 'Save')}
             </button>
           </div>
@@ -654,7 +717,7 @@ function DrawerSheet({
         ))}
       </section>
 
-      <div className="flex items-center gap-2 rounded-2xl bg-[#0f172a] px-3 py-2 text-white">
+      <div className="flex items-center gap-2 rounded-2xl bg-brand px-3 py-2 text-white">
         {!closed ? (
           <input
             value={notesText}
@@ -812,7 +875,7 @@ function DayCashPage() {
                 type="button"
                 disabled={!floatDirty || busy}
                 onClick={saveFloat}
-                className="h-6 shrink-0 rounded-full bg-[#0f172a] px-2 text-[10px] font-bold text-white disabled:opacity-30"
+                className="h-6 shrink-0 rounded-full bg-brand px-2 text-[10px] font-bold text-white disabled:opacity-30"
               >
                 Save
               </button>

@@ -277,7 +277,7 @@ export default function BranchDevicesPage() {
               type="button"
               disabled={!canEdit || loading || saving}
               onClick={save}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#0f172a] px-3 text-xs font-bold text-white disabled:opacity-40"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-brand px-3 text-xs font-bold text-white disabled:opacity-40"
             >
               {saving ? <><BusySpinner /> Save settings</> : 'Save settings'}
             </button>
@@ -340,7 +340,7 @@ export default function BranchDevicesPage() {
                   <button type="button" onClick={loadPrinters} className="ml-2 font-bold text-[#0f172a]">Refresh printers</button>
                 </p>
               </div>
-              <button type="button" disabled={!canEdit} onClick={addDevice} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#0f172a] px-3 text-xs font-bold text-white disabled:opacity-40">
+              <button type="button" disabled={!canEdit} onClick={addDevice} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-brand px-3 text-xs font-bold text-white disabled:opacity-40">
                 <Plus size={13} />
                 Add new device
               </button>
@@ -432,7 +432,7 @@ function Segment({ label, value, options, disabled, onChange }) {
             type="button"
             disabled={disabled}
             onClick={() => onChange(option.id)}
-            className={`h-8 rounded-full px-3 text-xs font-semibold disabled:opacity-50 ${value === option.id ? 'bg-[#0f172a] text-white' : 'text-[#475569]'}`}
+            className={`h-8 rounded-full px-3 text-xs font-semibold disabled:opacity-50 ${value === option.id ? 'bg-brand text-white' : 'text-[#475569]'}`}
           >
             {option.label}
           </button>
@@ -454,7 +454,7 @@ function Toggle({ label, hint, checked, disabled, onChange }) {
         <span className="block text-sm font-semibold text-[#0f172a]">{label}</span>
         {hint && <span className="mt-0.5 block text-[11px] leading-4 text-[#64748b]">{hint}</span>}
       </span>
-      <span className={`relative h-6 w-10 shrink-0 rounded-full ${checked ? 'bg-[#0f172a]' : 'bg-[#cbd5e1]'}`}>
+      <span className={`relative h-6 w-10 shrink-0 rounded-full ${checked ? 'bg-brand' : 'bg-[#cbd5e1]'}`}>
         <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white ${checked ? 'left-4' : 'left-0.5'}`} />
       </span>
     </button>
@@ -535,7 +535,7 @@ function KotModal({ modal, setModal, printers, categories, categoryNote, selecti
   }
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0f172a]/40 p-4">
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-brand/40 p-4">
       <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white">
         <div className="flex items-center justify-between gap-3 border-b border-[#e2e8f0] px-4 py-3">
           <div className="flex items-center gap-2">
@@ -556,7 +556,7 @@ function KotModal({ modal, setModal, printers, categories, categoryNote, selecti
                   key={printer.id}
                   type="button"
                   onClick={() => setModal((current) => ({ ...current, selectedId: printer.id }))}
-                  className={`mb-1 flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left ${printer.id === selected?.id ? 'bg-[#0f172a] text-white' : 'bg-[#f8fafc] text-[#0f172a]'}`}
+                  className={`mb-1 flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left ${printer.id === selected?.id ? 'bg-brand text-white' : 'bg-[#f8fafc] text-[#0f172a]'}`}
                 >
                   <span className="min-w-0 truncate text-sm font-semibold">{printer.name || 'KOT Printer'}</span>
                   <span className={`shrink-0 rounded-full px-1.5 text-[10px] font-bold ${printer.id === selected?.id ? 'bg-white/15' : 'bg-white text-[#475569]'}`}>
@@ -629,7 +629,7 @@ function KotModal({ modal, setModal, printers, categories, categoryNote, selecti
           <button type="button" onClick={() => setModal(null)} className="h-9 rounded-full border border-[#e2e8f0] px-3 text-xs font-semibold text-[#334155]">
             Cancel
           </button>
-          <button type="button" disabled={!canEdit} onClick={onSave} className="h-9 rounded-full bg-[#0f172a] px-3 text-xs font-bold text-white disabled:opacity-40">
+          <button type="button" disabled={!canEdit} onClick={onSave} className="h-9 rounded-full bg-brand px-3 text-xs font-bold text-white disabled:opacity-40">
             Save
           </button>
         </div>

@@ -28,7 +28,7 @@ export default function RidersPage() {
               {detail && <p className="mt-0.5 truncate text-xs text-muted">{detail}</p>}
               <div className="mt-2 flex gap-1.5">
                 {statuses.map((status) => (
-                  <button key={status.id} type="button" onClick={() => setRiderStatus(rider.id, status.id)} className={`h-8 flex-1 rounded-xl text-xs font-bold ${rider.status === status.id ? 'bg-ink text-white' : 'bg-soft'}`}>
+                  <button key={status.id} type="button" onClick={() => setRiderStatus(rider.id, status.id)} className={`h-8 flex-1 rounded-xl text-xs font-bold ${rider.status === status.id ? 'bg-brand text-white' : 'bg-soft'}`}>
                     {status.label}
                   </button>
                 ))}

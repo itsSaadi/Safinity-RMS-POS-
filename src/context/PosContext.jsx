@@ -89,11 +89,18 @@ const emptyCart = {
   paymentTypeId: '',
   tableId: '',
   waiterId: '',
+  waiter: '',
   zoneId: '',
   customerId: '',
   customer: '',
   phone: '',
+  email: '',
   address: '',
+  addressLat: '',
+  addressLng: '',
+  deliveryDistanceKm: '',
+  deliveryRadiusKm: '',
+  deliveryRadiusChargeId: '',
   rider: '',
   riderId: '',
   externalRef: '',
@@ -127,16 +134,20 @@ const fallbackOrderTypes = mapRestaurantOrderTypes([
 
 function readCart() {
   const stored = getStoredCart()
-  if (!stored || typeof stored !== 'object') return emptyCart
+  if (!stored || typeof stored !== 'object') return { ...emptyCart }
   const lines = Array.isArray(stored.lines) ? stored.lines : []
+  // Empty ticket: never restore a prior table/customer/waiter/etc.
+  if (!lines.length) return { ...emptyCart }
   return {
     ...emptyCart,
     ...stored,
-    orderType: lines.length
-      ? normalizeOrderTypeCode(stored.orderType || emptyCart.orderType)
-      : emptyCart.orderType,
+    orderType: normalizeOrderTypeCode(stored.orderType || emptyCart.orderType),
     lines,
   }
+}
+
+function freshCart(overrides = {}) {
+  return { ...emptyCart, ...overrides }
 }
 
 async function resolveSessionUser(seed) {
@@ -211,13 +222,15 @@ function mergeOrderReadyFlags(incoming, previous = []) {
   const prevMap = new Map(previous.map((order) => [order.id, order]))
   return incoming.map((order) => {
     const old = prevMap.get(order.id)
-    if (!old?.items?.length) return order
+    if (!old) return order
+    // List endpoints often omit line items — keep the fuller copy we already have.
+    const nextItems = order.items?.length ? order.items : (old.items || [])
     return {
       ...order,
       customer: order.customer || old.customer || '',
       phone: order.phone || old.phone || '',
-      items: order.items.map((item) => {
-        const match = old.items.find((row) => row.id === item.id)
+      items: nextItems.map((item) => {
+        const match = (old.items || []).find((row) => row.id === item.id)
         return match ? { ...item, ready: Boolean(match.ready) } : item
       }),
     }
@@ -691,7 +704,7 @@ export function PosProvider({ children }) {
     setHistory((current) => mergeOrderReadyFlags(all, current))
   }
 
-  const loadOrders = async (selectedBranchId = branchId, person = user, { force = false } = {}) => {
+  const loadOrders = async (selectedBranchId = branchId, person = user, { force = false, silent = false } = {}) => {
     if (!selectedBranchId || !person) {
       setOrders([])
       setHistory([])
@@ -707,7 +720,7 @@ export function PosProvider({ children }) {
     if (hasCache) paintOrders(selectedBranchId, cached.orders)
     const stamp = ordersFetchedAt.current[String(selectedBranchId)] || 0
     if (!force && hasCache && Date.now() - stamp < 20000) return
-    setOrdersLoading(true)
+    if (!silent) setOrdersLoading(true)
     try {
       const payload = await fetchOrders({
         branchId: selectedBranchId,
@@ -732,9 +745,9 @@ export function PosProvider({ children }) {
             return [...pending.filter((order) => !ids.has(order.id)), ...current]
           })
         }
-      } else if (error.status !== 403) toast(error.message || 'Could not load orders', 'bad')
+      } else if (!silent && error.status !== 403) toast(error.message || 'Could not load orders', 'bad')
     } finally {
-      setOrdersLoading(false)
+      if (!silent) setOrdersLoading(false)
     }
   }
 
@@ -1041,23 +1054,13 @@ export function PosProvider({ children }) {
 
   const clearCart = () => {
     setEditingOrder(null)
-    setCart((current) => ({
-      ...emptyCart,
-      orderType: current.orderType,
-      paymentTypeId: current.paymentTypeId,
-      tableId: current.tableId,
-      waiterId: current.waiterId,
-      zoneId: current.zoneId,
-    }))
+    // After place/clear: wipe table, waiter, customer, rider, type, payment, notes — full new ticket.
+    setCart(freshCart())
   }
 
   const cancelEditOrder = () => {
     setEditingOrder(null)
-    setCart((current) => ({
-      ...emptyCart,
-      orderType: current.orderType,
-      paymentTypeId: current.paymentTypeId,
-    }))
+    setCart(freshCart())
   }
 
   const startEditOrder = (order) => {
@@ -1177,6 +1180,7 @@ export function PosProvider({ children }) {
 
     return {
       orderType,
+      source: 'POS',
       tableId: objectIdOrNull(channel === 'dine-in' ? cart.tableId : null),
       waiterId: objectIdOrNull(cart.waiterId),
       customerId: objectIdOrNull(cart.customerId),
@@ -1291,8 +1295,7 @@ export function PosProvider({ children }) {
     if (payNow && mapped.paymentStatus !== 'paid') {
       if (!can(user, 'order:pay') && user.role !== 'SUPER_ADMIN') {
         upsertOrder(mapped)
-        setEditingOrder(null)
-        setCart((current) => ({ ...emptyCart, orderType: current.orderType, paymentTypeId: current.paymentTypeId }))
+        clearCart()
         toast('Order updated — no pay permission', 'warn')
         return mapped
       }
@@ -1310,12 +1313,7 @@ export function PosProvider({ children }) {
     }
 
     upsertOrder(mapped)
-    setEditingOrder(null)
-    setCart((current) => ({
-      ...emptyCart,
-      orderType: current.orderType,
-      paymentTypeId: current.paymentTypeId,
-    }))
+    clearCart()
     toast(payNow
       ? `Order ${mapped.orderNumber || orderLabel(mapped)} updated & paid`
       : `Order ${mapped.orderNumber || orderLabel(mapped)} updated`)

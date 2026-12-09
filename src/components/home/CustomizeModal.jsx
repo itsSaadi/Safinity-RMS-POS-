@@ -92,7 +92,7 @@ export default function CustomizeModal({ product, line, onClose, onSave }) {
               <div className="flex h-14 w-40 items-center justify-between rounded-full bg-soft px-2">
                 <button type="button" aria-label="Decrease quantity" onClick={() => setQty((value) => Math.max(1, value - 1))} className="grid h-11 w-11 place-items-center rounded-full bg-surface"><Minus /></button>
                 <span className="text-xl font-extrabold">{qty}</span>
-                <button type="button" aria-label="Increase quantity" onClick={() => setQty((value) => value + 1)} className="grid h-11 w-11 place-items-center rounded-full bg-ink text-white"><Plus /></button>
+                <button type="button" aria-label="Increase quantity" onClick={() => setQty((value) => value + 1)} className="grid h-11 w-11 place-items-center rounded-full bg-brand text-white"><Plus /></button>
               </div>
             </OptionBlock>
             <label className="block">
@@ -112,7 +112,7 @@ export default function CustomizeModal({ product, line, onClose, onSave }) {
               <p className="font-display text-2xl leading-none">{pkr(preview.unitPrice * qty)}</p>
               {blocked && <p className="mt-1 text-xs font-semibold text-[#b45309]">Please fill all required fields</p>}
             </div>
-            <button type="button" disabled={blocked} onClick={save} className="h-14 rounded-2xl bg-[#0f172a] px-8 text-base font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-40">
+            <button type="button" disabled={blocked} onClick={save} className="h-14 rounded-2xl bg-brand px-8 text-base font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-40">
               {line ? 'Update item' : 'Add to order'}
             </button>
           </div>

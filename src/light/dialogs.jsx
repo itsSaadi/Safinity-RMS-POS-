@@ -3,10 +3,10 @@ import { useNavigate } from 'react-router-dom'
 import { Armchair, Bike, Check, Users } from 'lucide-react'
 import { authorizeItemReduce, groupTablesByFloor, isClosedOnToday, isPackedOrder, isTableLocked } from '../api'
 import { channelFromOrderCode } from '../api'
-import { notifications } from '../data/seed'
+import { PendingOrdersPanel, usePendingOrders } from '../components/orders/PendingOrdersInbox'
 import { resolveTaxPercent, summarize, usePos } from '../context/PosContext'
 import { choiceGroupError, choiceHint, choiceIds, groupLimits, hydrateChoiceMap, lineGroups, requiredFieldsOpen, stateKey, toggleGroupChoice } from '../utils/choices'
-import { formatTime, itemsLabel, lineMeta, numericText, orderLabel, prepLabel, sameDay } from '../utils/format'
+import { cashSuggestions, formatTime, itemsLabel, lineMeta, numericText, orderLabel, prepLabel, sameDay } from '../utils/format'
 import { INVOICE_TYPES, kitchenAdditions, preparePrintWindow, printInvoice } from '../utils/printInvoice'
 import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../printing/printOrder'
 import { usesQzTray } from '../printing/printSettings'
@@ -19,8 +19,6 @@ import DealLines from '../components/ui/DealLines'
 import { buildLine } from './line'
 import Modal from './Modal'
 import { money } from './money'
-
-const quickCash = [1000, 2000, 5000]
 
 const tableStatusMeta = {
   AVAILABLE: { label: 'Free', tone: 'free' },
@@ -43,7 +41,7 @@ export default function LightDialogs({ dialog, close, openDialog, editor, payMet
   if (dialog === 'save') return <SaveDialog close={close} />
   if (dialog === 'print') return <PrintDialog close={close} />
   if (dialog === 'note') return <OrderNoteDialog close={close} />
-  if (dialog === 'pending') return <TicketList close={close} mode="pending" />
+  if (dialog === 'pending') return <TicketList close={close} mode="today" />
   if (dialog === 'history') return <TicketList close={close} mode="history" />
   if (dialog === 'bell') return <BellDialog close={close} />
   if (dialog === 'nav') return <NavDialog close={close} />
@@ -798,9 +796,9 @@ function OrderCalc({ totals, lines = [] }) {
   return (
     <div className="space-y-2 text-sm">
       {lines.length > 0 && (
-        <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
-          {lines.map((line) => (
-            <div key={line.id} className="flex justify-between gap-3">
+        <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
+          {lines.map((line, index) => (
+            <div key={line.id || `${line.productId || 'line'}-${index}`} className="flex justify-between gap-3">
               <div className="min-w-0">
                 <p>{line.qty} × {line.name}{lineMeta(line) ? ` · ${lineMeta(line)}` : ''}</p>
                 <DealLines source={line} className="space-y-0.5 text-xs text-[var(--pos-muted)]" />
@@ -868,6 +866,7 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
   const cashNum = Number(cashPart) || 0
   const cardNum = Number(cardPart) || 0
   const change = method === 'cash' ? Math.max(0, receivedNum - totals.total) : 0
+  const suggestions = useMemo(() => cashSuggestions(totals.total), [totals.total])
 
   useEffect(() => {
     setReceived(String(totals.total))
@@ -959,6 +958,7 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
         const win = consumeArmedPrintWindow() || invoiceWindow
         if (win) printInvoice('customer', { ...order, change, amountReturn: change, received: payment.received }, printCtx, win)
       }
+      setPayMethod('cash')
       if (wasEditing) {
         close()
         navigate('/orders')
@@ -1114,7 +1114,7 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
               {method === 'cash' && (
                 <div className="flex flex-wrap gap-2">
                   <Button onClick={() => setReceived(String(totals.total))}>Exact</Button>
-                  {quickCash.map((amount) => (
+                  {suggestions.map((amount) => (
                     <Button key={amount} onClick={() => setReceived(String(amount))}>{money(amount)}</Button>
                   ))}
                 </div>
@@ -1281,6 +1281,7 @@ function TicketList({ close, mode }) {
   const navigate = useNavigate()
   const rows = useMemo(() => {
     if (mode === 'history') return history
+    // Today board: unpaid stay after day close; no calendar-date filter.
     const open = orders.filter((order) => !isClosedOnToday(order))
     if (!offline) return open
     const seen = new Set(open.map((order) => order.id))
@@ -1292,7 +1293,7 @@ function TicketList({ close, mode }) {
 
   return (
     <Modal
-      title={mode === 'history' ? 'History' : 'Pending'}
+      title={mode === 'history' ? 'History' : 'Today’s orders'}
       onClose={close}
       footer={(
         <Button variant="primary" onClick={() => { close(); navigate(mode === 'history' ? '/history' : '/orders') }}>
@@ -1318,18 +1319,11 @@ function TicketList({ close, mode }) {
 }
 
 function BellDialog({ close }) {
+  const pending = usePendingOrders()
+  const title = pending.count > 0 ? `Notifications · ${pending.count} pending` : 'Notifications'
   return (
-    <Modal title="Notifications" onClose={close} footer={<Button onClick={close}>Close</Button>}>
-      {notifications.length === 0 ? <EmptyNote emoji="🔔" title="No notifications" className="py-6" /> : (
-      <ul className="space-y-3">
-        {notifications.map((note) => (
-          <li key={note.id}>
-            <p className="font-medium">{note.title}</p>
-            <p className="text-sm text-[var(--pos-muted)]">{note.body}</p>
-          </li>
-        ))}
-      </ul>
-      )}
+    <Modal title={title} onClose={close} footer={<Button onClick={close}>Close</Button>}>
+      <PendingOrdersPanel />
     </Modal>
   )
 }

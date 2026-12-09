@@ -87,7 +87,7 @@ export default function PrintInvoiceMenu({
       </button>
       {open && (
         <div className="absolute bottom-full right-0 z-30 mb-1 min-w-[11rem] overflow-hidden rounded-xl border border-[#e2e8f0] bg-white py-1 shadow-[0_12px_30px_-18px_rgba(15,23,42,0.45)]">
-          {INVOICE_TYPES.map((item) => (
+          {INVOICE_TYPES.filter((item) => item.id !== 'kitchen').map((item) => (
             <button
               key={item.id}
               type="button"

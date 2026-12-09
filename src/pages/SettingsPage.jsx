@@ -61,7 +61,7 @@ function Preview({ id }) {
     return (
       <div className="grid h-36 grid-cols-[0.7fr_1fr] gap-2 rounded-2xl bg-gradient-to-b from-[#E8F0FE] to-[#F6F9FF] p-3">
         <div className="flex flex-col justify-between rounded-xl bg-white p-2 shadow-sm">
-          <div className="h-2 w-10 rounded-full bg-[#1E293B]" />
+          <div className="h-2 w-10 rounded-full bg-brand" />
           <div className="h-6 rounded-lg bg-[#15803D]" />
         </div>
         <div className="grid grid-cols-3 gap-1.5 content-start">

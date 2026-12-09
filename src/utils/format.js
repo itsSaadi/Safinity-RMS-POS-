@@ -3,6 +3,14 @@ export function pkr(value) {
   return `Rs ${amount.toLocaleString('en-PK')}`
 }
 
+/** Cash tender chips strictly above the due amount, stepping by 500 (e.g. 2000 → 2500, 3000, 3500). */
+export function cashSuggestions(total, count = 3, step = 500) {
+  const amount = Math.max(0, Number(total) || 0)
+  const size = Math.max(1, Number(step) || 500)
+  const first = Math.ceil((amount + 0.01) / size) * size
+  return Array.from({ length: Math.max(1, count) }, (_, index) => first + index * size)
+}
+
 /** Pakistan time. Every clock, ticket, and “today” in the app uses this, not the server’s UTC. */
 export const APP_TIME_ZONE = 'Asia/Karachi'
 

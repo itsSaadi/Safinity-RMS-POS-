@@ -45,6 +45,14 @@ export default function LightCounter() {
     setEditor(null)
   }
 
+  const resetTicketUi = () => {
+    setEditor(null)
+    setDialog(null)
+    setPayMethod('cash')
+    setQuery('')
+    setCategory('all')
+  }
+
   const addProduct = (product) => {
     if (branchGate.closed) return
     if (!product?.available) {
@@ -56,8 +64,7 @@ export default function LightCounter() {
       setDialog('item')
       return
     }
-    setEditor({ product, line: null })
-    setDialog('item')
+    addLine(buildLine(product))
   }
 
   const submitSearch = () => {
@@ -81,6 +88,7 @@ export default function LightCounter() {
     <div className="pos-light flex h-dvh min-h-0 flex-col">
       <TopBar
         onBack={() => navigate('/more')}
+        onHome={() => navigate('/')}
         onOrders={() => navigate('/orders')}
         onKitchen={() => navigate('/kitchen')}
         onMore={() => navigate('/more')}
@@ -184,6 +192,7 @@ export default function LightCounter() {
                   kitchenItems: cartLines,
                 }, printCtx, kitchenWin)
               }
+              resetTicketUi()
             } catch (error) {
               kitchenWin?.close()
               toast(error.message || 'Could not send the order', 'bad')
@@ -253,6 +262,7 @@ export default function LightCounter() {
                 const win = consumeArmedPrintWindow() || preview
                 if (win) printInvoice('customer', order, printCtx, win)
               }
+              resetTicketUi()
             } catch (error) {
               consumeArmedPrintWindow()
               preview?.close()
@@ -263,6 +273,7 @@ export default function LightCounter() {
           }}
           onCancelEdit={() => {
             cancelEditOrder()
+            resetTicketUi()
             toast('Edit cancelled')
           }}
         />
