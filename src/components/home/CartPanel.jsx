@@ -6,6 +6,7 @@ import { isTableLocked, needsItemReduceApproval } from '../../api'
 import { useBranchGate } from '../BranchHours'
 import EmptyBasket from '../EmptyBasket'
 import DeliveryRadius from '../DeliveryRadius'
+import PromoSelects from '../PromoSelects'
 import { usePos, resolveTaxPercent, summarize } from '../../context/PosContext'
 import { lineMeta, numericText, pkr } from '../../utils/format'
 import FoodImage from '../ui/FoodImage'
@@ -21,7 +22,7 @@ const icons = {
 
 export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
   const navigate = useNavigate()
-  const { cart, updateCart, setOrderType, setQty, removeLine, clearCart, riders, tables, waiters, zones, orderTypes, orderChannel, toast, paymentTypes, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, orders, editingOrder, saveEditedOrder, cancelEditOrder, user } = usePos()
+  const { cart, updateCart, setOrderType, setQty, removeLine, clearCart, riders, tables, waiters, zones, orderTypes, orderChannel, toast, paymentTypes, discounts, vouchers, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, orders, editingOrder, saveEditedOrder, cancelEditOrder, user } = usePos()
   const serviceTypes = orderTypes
   const selectedPayment = paymentTypes.find((item) => item.id === cart.paymentTypeId)
   const fees = { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 }
@@ -211,17 +212,7 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
             className="mt-1 w-full rounded-2xl border border-line bg-bg px-3 py-2 text-sm font-semibold text-ink outline-none"
           />
         </label>
-        <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
-          Discount
-          <input
-            type="text"
-            inputMode="decimal"
-            autoComplete="off"
-            value={cart.discount}
-            onChange={(event) => updateCart({ discount: numericText(event.target.value) })}
-            className="mt-1 h-11 w-full rounded-2xl border border-line bg-bg px-3 text-sm font-semibold text-ink"
-          />
-        </label>
+        <PromoSelects />
         <div className={`grid gap-2 ${deliveryLike ? 'grid-cols-2' : 'grid-cols-1'}`}>
           <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
             Service
@@ -256,7 +247,14 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
 
       <div className="m-3 rounded-[28px] bg-nav p-4 text-white shadow-dock">
         <Row label="Subtotal" value={pkr(totals.subtotal)} />
-        <Row label="Discount" value={pkr(totals.discount)} />
+        <Row
+          label={[
+            discounts.find((row) => row.id === cart.discountId)?.name,
+            vouchers.find((row) => row.id === cart.voucherId)?.code
+              || vouchers.find((row) => row.id === cart.voucherId)?.name,
+          ].filter(Boolean).join(' · ') || 'Discount'}
+          value={pkr(totals.discount)}
+        />
         <Row label="Tax 15%" value={pkr(totals.tax)} />
         <Row label="Service" value={pkr(totals.service || 0)} />
         {deliveryLike && <Row label="Delivery" value={`RS ${Math.round(Number(totals.delivery) || 0).toLocaleString('en-PK')}`} />}

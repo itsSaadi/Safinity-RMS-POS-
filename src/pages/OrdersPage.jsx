@@ -97,11 +97,16 @@ function endOfLocalDayIso(value) {
 }
 
 export default function OrdersPage({ source = 'today' }) {
-  const { orders, history, orderTypes, loadOrders, ordersLoading, branchId, user, setPrepStatus, startCollect, startEditOrder, canEditOrder, offline } = usePos()
+  const { orders, history, orderTypes, loadOrders, ordersLoading, branchId, user, setPrepStatus, startCollect, startEditOrder, canEditOrder, offline, kitchenEnabled } = usePos()
   const navigate = useNavigate()
   const readOnly = source === 'history'
   const deskActions = readOnly && isBranchManager(user)
-  const preps = readOnly ? historyPreps : todayPreps
+  const preps = kitchenEnabled
+    ? (readOnly ? historyPreps : todayPreps)
+    : ['all', 'dispatched', 'cancelled']
+  const flowOptions = kitchenEnabled
+    ? statusOptions
+    : statusOptions.filter((item) => item.id === 'dispatched')
   const [mode, setMode] = useState('cards')
   const [query, setQuery] = useState('')
   const [type, setType] = useState('all')
@@ -297,6 +302,7 @@ export default function OrdersPage({ source = 'today' }) {
                   order={order}
                   readOnly={readOnly}
                   deskActions={deskActions}
+                  kitchenEnabled={kitchenEnabled}
                   canEdit={!readOnly && canEditOrder(order)}
                   onOpen={() => setActive(order)}
                   onStatus={(next) => setStatus(order, next)}
@@ -352,13 +358,13 @@ export default function OrdersPage({ source = 'today' }) {
                           <PrintInvoiceMenu order={order} buttonClassName="grid h-9 w-9 place-items-center rounded-xl bg-[#e0f2fe] text-[#0369a1]" />
                         ) : (
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {order.prepStatus !== 'cancelled' && (
+                            {kitchenEnabled && order.prepStatus !== 'cancelled' && (
                               <select
                                 value={flowStatus(order.prepStatus)}
                                 onChange={(event) => setStatus(order, event.target.value)}
                                 className={`h-9 rounded-xl border px-2 text-xs font-bold ${toneFor(order.prepStatus).select}`}
                               >
-                                {statusOptions.map((item) => (
+                                {flowOptions.map((item) => (
                                   <option key={item.id} value={item.id}>{item.label}</option>
                                 ))}
                               </select>
@@ -391,6 +397,7 @@ export default function OrdersPage({ source = 'today' }) {
             order={pool.find((item) => item.id === active.id) || active}
             readOnly={readOnly}
             deskActions={deskActions}
+            kitchenEnabled={kitchenEnabled}
             onStatus={(next) => setStatus(pool.find((item) => item.id === active.id) || active, next)}
             onClose={() => setActive(null)}
           />
@@ -400,7 +407,7 @@ export default function OrdersPage({ source = 'today' }) {
   )
 }
 
-function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, deskActions, canEdit }) {
+function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, deskActions, canEdit, kitchenEnabled = true }) {
   const { productById } = usePos()
   const canAct = !readOnly || deskActions
   const canPay = canAct && order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled'
@@ -478,20 +485,26 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, deskActio
         </div>
       ) : order.prepStatus !== 'cancelled' && (
         <div className="flex items-center justify-between gap-2 border-t border-[#e8eef6] bg-white px-2 py-1.5">
-          <label className="relative inline-flex min-w-0 flex-1">
-            <span className={`pointer-events-none absolute left-2.5 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full ${tone.dot}`} />
-            <select
-              value={flowStatus(order.prepStatus)}
-              onChange={(event) => onStatus(event.target.value)}
-              className="h-8 w-full appearance-none rounded-full border border-[#e2e8f0] bg-white pl-6 pr-7 text-xs font-semibold text-[#0f172a] outline-none"
-              aria-label="Change status"
-            >
-              {statusOptions.map((item) => (
-                <option key={item.id} value={item.id}>{item.label}</option>
-              ))}
-            </select>
-            <ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[#64748b]" />
-          </label>
+          {kitchenEnabled ? (
+            <label className="relative inline-flex min-w-0 flex-1">
+              <span className={`pointer-events-none absolute left-2.5 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full ${tone.dot}`} />
+              <select
+                value={flowStatus(order.prepStatus)}
+                onChange={(event) => onStatus(event.target.value)}
+                className="h-8 w-full appearance-none rounded-full border border-[#e2e8f0] bg-white pl-6 pr-7 text-xs font-semibold text-[#0f172a] outline-none"
+                aria-label="Change status"
+              >
+                {statusOptions.map((item) => (
+                  <option key={item.id} value={item.id}>{item.label}</option>
+                ))}
+              </select>
+              <ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[#64748b]" />
+            </label>
+          ) : (
+            <span className="min-w-0 flex-1 truncate px-1 text-xs font-semibold text-[#64748b]">
+              {prepLabel(order.prepStatus)}
+            </span>
+          )}
           <div className="flex shrink-0 items-center gap-1">
             {canPay && (
               <button type="button" aria-label="Take payment" onClick={onPay} className="grid h-8 w-8 place-items-center rounded-full border border-[#bbf7d0] bg-[#f0fdf4] text-[#15803d]">

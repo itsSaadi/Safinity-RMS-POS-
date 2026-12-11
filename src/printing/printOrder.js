@@ -1,3 +1,4 @@
+import { branchUsesKitchen } from '../api'
 import { formatTime, orderLabel, typeLabel } from '../utils/format'
 import { printInvoice } from '../utils/printInvoice'
 import { planKotJobs } from './kotPlan'
@@ -102,24 +103,29 @@ async function printWithQz(order, settings, ctx) {
     notes.push('No customer receipt printer')
   }
 
-  const plan = planKotJobs(order, device, settings)
-  for (const skipped of plan.skipped) notes.push(skipped.reason)
-  const when = order.createdAt ? formatTime(order.createdAt) : ''
-  for (const kot of plan.jobs) {
-    jobs.push({
-      printer: kot.printer,
-      html: kotTicketHtml({
-        shopName: shopName(ctx),
-        orderNumber: orderLabel(order),
-        orderType: typeLabel(order.type),
-        table: order.table || '',
-        waiter: order.waiter || '',
-        notes: order.notes || '',
-        groups: kot.groups,
-        fontSize: settings.kotItemFontSize,
-        when,
-      }),
-    })
+  const kitchenOn = ctx.kitchenEnabled != null
+    ? Boolean(ctx.kitchenEnabled)
+    : branchUsesKitchen(ctx.user?.branch)
+  if (kitchenOn) {
+    const plan = planKotJobs(order, device, settings)
+    for (const skipped of plan.skipped) notes.push(skipped.reason)
+    const when = order.createdAt ? formatTime(order.createdAt) : ''
+    for (const kot of plan.jobs) {
+      jobs.push({
+        printer: kot.printer,
+        html: kotTicketHtml({
+          shopName: shopName(ctx),
+          orderNumber: orderLabel(order),
+          orderType: typeLabel(order.type),
+          table: order.table || '',
+          waiter: order.waiter || '',
+          notes: order.notes || '',
+          groups: kot.groups,
+          fontSize: settings.kotItemFontSize,
+          when,
+        }),
+      })
+    }
   }
 
   if (settings.stickerPrinting) {

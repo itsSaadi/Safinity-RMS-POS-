@@ -18,17 +18,22 @@ export default function MorePage() {
   const { orders, user, can, shiftRequired, currentShift } = usePos()
   const cashier = isCashier(user)
   const latest = orders[0]
-  const links = tiles.filter((tile) => !tile.permission || can(tile.permission)).map((tile) => {
-    if (tile.to === '/cash' && shiftRequired) {
-      return currentShift
-        ? { ...tile, title: 'Close shift', copy: 'Count the drawer and close' }
-        : { ...tile, title: 'Open shift', copy: 'Opening balance to start' }
-    }
-    if (!cashier) return tile
-    if (tile.to === '/stats') return { ...tile, copy: 'Today’s sales' }
-    if (tile.to === '/expenses') return { ...tile, copy: 'Today’s costs' }
-    return tile
-  })
+  const links = tiles
+    .filter((tile) => {
+      if (!shiftRequired && (tile.to === '/expenses' || tile.to === '/cash')) return false
+      return !tile.permission || can(tile.permission)
+    })
+    .map((tile) => {
+      if (tile.to === '/cash' && shiftRequired) {
+        return currentShift
+          ? { ...tile, title: 'Close shift', copy: 'Count the drawer and close' }
+          : { ...tile, title: 'Open shift', copy: 'Opening balance to start' }
+      }
+      if (!cashier) return tile
+      if (tile.to === '/stats') return { ...tile, copy: 'Today’s sales' }
+      if (tile.to === '/expenses') return { ...tile, copy: 'Today’s costs' }
+      return tile
+    })
 
   return (
     <div className="h-full overflow-y-auto px-4 py-4 pb-24 md:px-6">

@@ -85,8 +85,18 @@ function playReadyBell() {
 }
 
 export default function KitchenPage() {
-  const { orders, setPrepStatus, setItemReady, loadOrders, ordersLoading, can } = usePos()
+  const { orders, setPrepStatus, setItemReady, loadOrders, ordersLoading, can, kitchenEnabled } = usePos()
   const canUpdate = can('kitchen:update')
+  if (!kitchenEnabled) {
+    return (
+      <div className="grid h-full place-items-center px-6 text-center">
+        <div>
+          <p className="text-sm font-semibold text-muted">Kitchen is off for this branch</p>
+          <p className="mt-1 text-xs text-muted">Orders are marked dispatched as soon as they are placed.</p>
+        </div>
+      </div>
+    )
+  }
   const [station, setStation] = useState('All')
   const [now, setNow] = useState(Date.now())
   const [ringing, setRinging] = useState(false)

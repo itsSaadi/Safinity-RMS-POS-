@@ -525,6 +525,22 @@ export async function fetchPendingOrders({ branchId, restaurantId, page, limit =
   return api(`/orders/pending?${query}`, { fresh: true })
 }
 
+export async function fetchDiscounts({ branchId, isActive = true, search, page, limit = 100 } = {}) {
+  const query = new URLSearchParams({ branchId: String(branchId), limit: String(limit) })
+  if (isActive != null && isActive !== '') query.set('isActive', String(isActive))
+  if (search) query.set('search', String(search))
+  if (page) query.set('page', String(page))
+  return api(`/discounts?${query}`, { fresh: true })
+}
+
+export async function fetchVouchers({ branchId, isActive = true, search, page, limit = 100 } = {}) {
+  const query = new URLSearchParams({ branchId: String(branchId), limit: String(limit) })
+  if (isActive != null && isActive !== '') query.set('isActive', String(isActive))
+  if (search) query.set('search', String(search))
+  if (page) query.set('page', String(page))
+  return api(`/vouchers?${query}`, { fresh: true })
+}
+
 export async function reviewPendingOrder(id, { action, reason } = {}) {
   return api(`/orders/${id}/review`, {
     method: 'POST',
@@ -630,6 +646,15 @@ export async function authorizeItemReduce({ email, password }) {
   })
 }
 
+/** Branch kitchen board / multi-stage flow. Missing flag defaults to on. */
+export function branchUsesKitchen(branch) {
+  if (!branch) return true
+  const raw = branch.isKitchen ?? branch.kitchenEnabled ?? branch.useKitchen ?? branch.hasKitchen
+  if (raw === undefined || raw === null || raw === '') return true
+  if (raw === 0 || raw === '0' || raw === false || raw === 'false') return false
+  return Boolean(raw)
+}
+
 export function apiStatusToPrep(status = '') {
   const key = String(status || '').toUpperCase()
   if (key === 'READY') return 'ready'
@@ -708,6 +733,12 @@ export function mapOrder(row, extras = {}) {
     taxAmount: Number(row.taxAmount) || 0,
     subtotal: Number(row.subtotal) || 0,
     discountAmount: Number(row.discountAmount) || 0,
+    discountPercent: Number(row.discountPercent) || 0,
+    discountId: row.discountId ? String(row.discountId) : '',
+    discountName: row.discountName || '',
+    voucherId: row.voucherId ? String(row.voucherId) : '',
+    voucherCode: row.voucherCode || '',
+    voucherName: row.voucherName || '',
     serviceCharge: Number(row.serviceCharge) || 0,
     deliveryCharge: Number(row.deliveryCharge) || 0,
     deliveryDistanceKm: row.deliveryDistanceKm == null || row.deliveryDistanceKm === '' ? '' : Number(row.deliveryDistanceKm),

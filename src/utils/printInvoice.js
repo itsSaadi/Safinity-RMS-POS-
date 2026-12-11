@@ -105,10 +105,6 @@ function deliveryAddress(order) {
     || ''
 }
 
-function customerLabel(order) {
-  return [filled(order?.customer), filled(order?.phone)].filter(Boolean).join(' · ')
-}
-
 function orderNoteText(notes = '') {
   return String(notes || '')
     .split('\n')
@@ -122,12 +118,13 @@ function metaRows(order, user) {
   const created = order.createdAt ? new Date(order.createdAt) : new Date()
   const channel = orderChannel(order.type)
   const dineIn = channel === 'dine-in'
-  const delivery = channel === 'delivery' || channel === 'foodpanda' || channel === 'bite'
+  const address = deliveryAddress(order)
   return [
-    ['Customer', customerLabel(order)],
+    filled(order.customer) ? ['Customer Name', filled(order.customer)] : null,
+    filled(order.phone) ? ['Customer Number', filled(order.phone)] : null,
+    address ? ['Address', address, true] : null,
     ['Order Type', filled(typeLabel(order.type))],
     dineIn ? ['Table Number', filled(order.table)] : null,
-    delivery ? ['Address', deliveryAddress(order), true] : null,
     ['Order Date', formatShortDate(created)],
     ['Order Time', formatTime(created)],
     ['Order Taker', filled(user?.name)],
@@ -210,7 +207,15 @@ function totalsHtml(order) {
   const rows = [
     ['Items', String(count)],
     ['Subtotal', money(subtotal)],
-    discount > 0 ? ['Discount', money(discount)] : null,
+    discount > 0
+      ? [
+        (() => {
+          const bits = [order.discountName, order.voucherCode || order.voucherName].filter(Boolean)
+          return bits.length ? `Discount · ${bits.join(' · ')}` : 'Discount'
+        })(),
+        money(discount),
+      ]
+      : null,
     tax > 0 && !order.taxInclusive ? [`Tax${order.taxPercent ? ` (${order.taxPercent}%)` : ''}`, money(tax)] : null,
     service > 0 ? ['Service', money(service)] : null,
     delivery > 0 ? [`Delivery${order.deliveryRadiusKm ? ` (up to ${order.deliveryRadiusKm} km)` : ''}`, money(delivery)] : null,
@@ -574,118 +579,83 @@ function gridSection(title, rows) {
 function buildSalesReportHtml(report) {
   const summary = report.summary || {}
   const expenses = report.expenses || []
-  const items = report.items || []
   const payments = report.payments || report.byPaymentType || []
   const orderTypes = report.byOrderType || []
   const channels = (report.bySource?.length && report.bySource)
     || (report.channelSales?.length && report.channelSales)
     || report.channels
     || []
-  const wasted = report.wastedItems || report.wasted || []
-  const returned = report.returnedItems || report.returned || []
-  const tips = report.tips || report.waiterTips || summary.tips || null
-  const drawer = report.drawer || report.cashDrawer || report.cashClosing || summary.drawer || null
   const shift = report.shiftDetails || report.shift || null
-  const cashOrders = (report.cashOrders?.length && report.cashOrders)
-    || payments.filter((row) => /cash/i.test(row.paymentTypeName || row.name || ''))
-  const creditOrders = (report.creditOrders?.length && report.creditOrders)
-    || payments.filter((row) => /credit|account/i.test(row.paymentTypeName || row.name || ''))
   const expenseTotal = expenses.reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
 
   const orderCount = Number(pickValue(summary, ['orderCount', 'totalOrders', 'orders']) || 0)
   const paidOrders = Number(pickValue(summary, ['paidOrders', 'completedOrders']) || 0)
   const grossSales = Number(pickValue(summary, ['grossSales', 'gross']) || 0)
-  const totalSale = Number(pickValue(summary, ['totalSale', 'ttv', 'totalTransactionValue', 'collected']) || 0)
+  const netSales = Number(pickValue(summary, ['netSales', 'net']) || 0)
+  const ttv = Number(pickValue(summary, ['totalSale', 'ttv', 'totalTransactionValue']) || 0)
   const avgPerOrder = pickValue(summary, ['avgPerOrder', 'averageOrder', 'averagePerOrder'])
   const avg = hasValue(avgPerOrder)
     ? Number(avgPerOrder)
-    : (paidOrders > 0 ? totalSale / paidOrders : (orderCount > 0 ? grossSales / orderCount : 0))
+    : (paidOrders > 0 ? ttv / paidOrders : (orderCount > 0 ? grossSales / orderCount : 0))
   const charges = pickValue(summary, ['charges'])
   const chargesValue = hasValue(charges)
     ? Number(charges)
     : (Number(summary.serviceCharge) || 0) + (Number(summary.deliveryCharge) || 0)
 
-  const shiftId = pickValue(shift, ['id', '_id', 'shiftId'])
   const shiftUser = pickValue(shift, ['openedByName', 'userName', 'cashier', 'name']) || report.cashier
   const shiftStart = pickValue(shift, ['openedAt', 'startTime', 'startedAt'])
   const shiftEnd = pickValue(shift, ['closedAt', 'endTime', 'endedAt'])
   const hours = pickValue(shift, ['workingHours', 'duration']) || workingHoursLabel(shiftStart, shiftEnd)
-
-  const shiftSection = (shiftId || shiftStart || shiftEnd || hours)
-    ? gridSection('Shift Details', [
-      ['Shift Id', moneyOrCount(shiftId, 'text')],
-      ['User Name', moneyOrCount(shiftUser, 'text')],
-      ['Start Time', moneyOrCount(shiftStart ? formatDateTime(shiftStart) : '', 'text')],
-      ['End Time', moneyOrCount(shiftEnd ? formatDateTime(shiftEnd) : '', 'text')],
+  const shiftSection = (shiftStart || shiftEnd || hours)
+    ? gridSection('Shift', [
+      ['Cashier', moneyOrCount(shiftUser, 'text')],
+      ['Start', moneyOrCount(shiftStart ? formatDateTime(shiftStart) : '', 'text')],
+      ['End', moneyOrCount(shiftEnd ? formatDateTime(shiftEnd) : '', 'text')],
       ['Working Hours', moneyOrCount(hours, 'text')],
     ])
     : ''
 
-  const orderDetails = gridSection('Total Order Details', [
-    ['Total Orders', moneyOrCount(orderCount, 'count')],
-    ['Cancelled Orders', moneyOrCount(pickValue(summary, ['cancelledOrders']), 'count')],
-    ['Cancelled Orders Amount', moneyOrCount(pickValue(summary, ['cancelledOrdersAmount', 'cancelledAmount', 'cancelledSales']))],
-    ['Completed Orders', moneyOrCount(paidOrders || pickValue(summary, ['completedOrders']), 'count')],
-    ['Avg per Order', moneyOrCount(avg)],
-    ['Net Sales', moneyOrCount(pickValue(summary, ['netSales']))],
-    ['Charges', moneyOrCount(chargesValue)],
-    ['Pos Fee', moneyOrCount(pickValue(summary, ['posFee', 'pos_fee']))],
-    ['Tax', moneyOrCount(pickValue(summary, ['taxAmount', 'tax']))],
-    ['Discount', moneyOrCount(pickValue(summary, ['discountAmount', 'discount']))],
-    ['Bank Discount', moneyOrCount(pickValue(summary, ['bankDiscount', 'bank_discount']))],
-    ['Additional Discount', moneyOrCount(pickValue(summary, ['additionalDiscount', 'additional_discount']))],
-    ['Promo Discount', moneyOrCount(pickValue(summary, ['promoDiscount', 'promo_discount']))],
+  const salesSnapshot = gridSection('Sales', [
     ['Gross Sales', moneyOrCount(grossSales)],
-    ['Total Transaction Value (TTV)', moneyOrCount(totalSale), true],
-    ['Collected', moneyOrCount(pickValue(summary, ['collected']))],
-    ['Subtotal', moneyOrCount(pickValue(summary, ['subtotal']))],
-    ['Service', moneyOrCount(pickValue(summary, ['serviceCharge', 'service']))],
-    ['Delivery', moneyOrCount(pickValue(summary, ['deliveryCharge', 'delivery']))],
-    ['Expenses', moneyOrCount(pickValue(summary, ['expenses']))],
+    ['Net Sales', moneyOrCount(netSales || pickValue(summary, ['netSales']))],
+    ['Transactional (TTV)', moneyOrCount(ttv), true],
   ])
 
-  const orderTypeRows = orderTypes.map((row) => {
-    const count = row.orderCount ?? row.count ?? 0
-    const amount = row.paidSales ?? row.sales ?? row.ttv ?? row.total ?? 0
-    return `<tr><td>${esc(typeLabel(row.orderType || row.name || 'Order'))}</td><td class="qty">${esc(count)}</td><td class="num">${esc(rs(amount))}</td></tr>`
-  }).join('')
+  const orderDetails = gridSection('Total Order Details', [
+    ['Total Orders', moneyOrCount(orderCount, 'count')],
+    ['Completed Orders', moneyOrCount(paidOrders || pickValue(summary, ['completedOrders']), 'count')],
+    ['Cancelled Orders', moneyOrCount(pickValue(summary, ['cancelledOrders']), 'count')],
+    ['Cancelled Amount', moneyOrCount(pickValue(summary, ['cancelledOrdersAmount', 'cancelledAmount', 'cancelledSales']))],
+    ['Avg per Order', moneyOrCount(avg)],
+    ['Tax', moneyOrCount(pickValue(summary, ['taxAmount', 'tax']))],
+    ['Discount', moneyOrCount(pickValue(summary, ['discountAmount', 'discount']))],
+    ['Charges', moneyOrCount(chargesValue)],
+    ['Service', moneyOrCount(pickValue(summary, ['serviceCharge', 'service']))],
+    ['Delivery', moneyOrCount(pickValue(summary, ['deliveryCharge', 'delivery']))],
+    ['Expenses', moneyOrCount(pickValue(summary, ['expenses']) ?? (expenses.length ? expenseTotal : undefined))],
+  ])
+
   const orderTypeTotalCount = orderTypes.reduce((sum, row) => sum + (Number(row.orderCount ?? row.count) || 0), 0)
   const orderTypeTotalSales = orderTypes.reduce((sum, row) => sum + (Number(row.paidSales ?? row.sales ?? row.ttv ?? row.total) || 0), 0)
   const orderTypeSection = orderTypes.length
-    ? sectionHtml('Order Type Breakdown', `
+    ? sectionHtml('By Order Type', `
       <table class="items">
-        <thead><tr><th>Order Type</th><th class="qty">Orders</th><th class="num">TTV</th></tr></thead>
+        <thead><tr><th>Type</th><th class="qty">Orders</th><th class="num">Amount</th></tr></thead>
         <tbody>
-          ${orderTypeRows}
+          ${orderTypes.map((row) => {
+            const count = row.orderCount ?? row.count ?? 0
+            const amount = row.paidSales ?? row.sales ?? row.ttv ?? row.total ?? 0
+            return `<tr><td>${esc(typeLabel(row.orderType || row.name || 'Order'))}</td><td class="qty">${esc(count)}</td><td class="num">${esc(rs(amount))}</td></tr>`
+          }).join('')}
           <tr class="strong"><td>Total</td><td class="qty">${esc(orderTypeTotalCount)}</td><td class="num">${esc(rs(orderTypeTotalSales))}</td></tr>
         </tbody>
       </table>`)
     : ''
 
-  const cashCount = cashOrders.reduce((sum, row) => sum + (Number(row.orderCount ?? row.count) || 0), 0)
-  const cashTtv = cashOrders.reduce((sum, row) => sum + (Number(row.collected ?? row.sales ?? row.ttv) || 0), 0)
-  const cashSection = cashOrders.length
-    ? gridSection('Cash Order Details', [
-      ['Orders Count', moneyOrCount(pickValue(report.cashOrdersSummary, ['orderCount', 'ordersCount']) ?? cashCount, 'count')],
-      ['Total Transaction Value (TTV)', moneyOrCount(pickValue(report.cashOrdersSummary, ['ttv', 'sales', 'collected']) ?? cashTtv), true],
-    ])
-    : ''
-
-  const creditSection = creditOrders.length
-    ? sectionHtml('Credit Order Details', `
-      <table class="items">
-        <thead><tr><th>Credit Name</th><th class="qty">Orders</th><th class="num">TTV</th></tr></thead>
-        <tbody>
-          ${creditOrders.map((row) => `<tr><td>${esc(row.creditName || row.paymentTypeName || row.name || 'Credit')}</td><td class="qty">${esc(row.orderCount ?? row.count ?? 0)}</td><td class="num">${esc(rs(row.collected ?? row.sales ?? row.ttv ?? row.totalCreditSales))}</td></tr>`).join('')}
-          <tr class="strong"><td>Total Credit Sales</td><td class="qty">${esc(creditOrders.reduce((sum, row) => sum + (Number(row.orderCount ?? row.count) || 0), 0))}</td><td class="num">${esc(rs(creditOrders.reduce((sum, row) => sum + (Number(row.collected ?? row.sales ?? row.ttv ?? row.totalCreditSales) || 0), 0)))}</td></tr>
-        </tbody>
-      </table>`)
-    : ''
-
   const channelSection = channels.length
-    ? sectionHtml('Channel Sales', `
+    ? sectionHtml('By Channel', `
       <table class="items">
-        <thead><tr><th>Channel Name</th><th class="qty">Orders</th><th class="num">TTV</th></tr></thead>
+        <thead><tr><th>Channel</th><th class="qty">Orders</th><th class="num">Amount</th></tr></thead>
         <tbody>
           ${channels.map((row) => `<tr><td>${esc(row.source || row.channelName || row.name || 'Channel')}</td><td class="qty">${esc(row.orderCount ?? row.count ?? 0)}</td><td class="num">${esc(rs(row.paidSales ?? row.sales ?? row.ttv))}</td></tr>`).join('')}
           <tr class="strong"><td>Total</td><td class="qty">${esc(channels.reduce((sum, row) => sum + (Number(row.orderCount ?? row.count) || 0), 0))}</td><td class="num">${esc(rs(channels.reduce((sum, row) => sum + (Number(row.paidSales ?? row.sales ?? row.ttv) || 0), 0)))}</td></tr>
@@ -694,72 +664,26 @@ function buildSalesReportHtml(report) {
     : ''
 
   const paymentsSection = payments.length
-    ? sectionHtml('Payments', `
+    ? sectionHtml('By Payment', `
       <table class="items">
-        <thead><tr><th>Type</th><th class="qty">Orders</th><th class="num">Collected</th></tr></thead>
+        <thead><tr><th>Type</th><th class="qty">Orders</th><th class="num">Amount</th></tr></thead>
         <tbody>
-          ${payments.map((row) => `<tr><td>${esc(row.paymentTypeName || row.name || 'Payment')}</td><td class="qty">${esc(row.orderCount || 0)}</td><td class="num">${esc(rs(row.collected ?? row.sales))}</td></tr>`).join('')}
+          ${payments.map((row) => `<tr><td>${esc(row.paymentTypeName || row.name || 'Payment')}</td><td class="qty">${esc(row.orderCount || 0)}</td><td class="num">${esc(rs(row.sales ?? row.ttv ?? row.collected))}</td></tr>`).join('')}
+          <tr class="strong"><td>Total</td><td class="qty">${esc(payments.reduce((sum, row) => sum + (Number(row.orderCount) || 0), 0))}</td><td class="num">${esc(rs(payments.reduce((sum, row) => sum + (Number(row.sales ?? row.ttv ?? row.collected) || 0), 0)))}</td></tr>
         </tbody>
       </table>`)
     : ''
 
-  const tipsSection = tips
-    ? gridSection('Waiter Tips', [
-      ['Cash Tips', moneyOrCount(pickValue(tips, ['cashTips', 'cash']))],
-      ['Card Tips', moneyOrCount(pickValue(tips, ['cardTips', 'card']))],
-      ['Total Waiter Tips', moneyOrCount(pickValue(tips, ['total', 'totalTips', 'totalWaiterTips'])), true],
-      ['Orders with Tip', moneyOrCount(pickValue(tips, ['ordersWithTip', 'orderCount']), 'count')],
-    ])
-    : ''
-
-  const itemsSection = sectionHtml('Items Sold Summary', items.length ? `
-      <table class="items">
-        <thead><tr><th>Item Name</th><th class="qty">Qty</th><th class="num">Amount</th></tr></thead>
-        <tbody>
-          ${items.map((row) => `<tr><td>${esc(row.name || 'Item')}</td><td class="qty">${esc(row.quantity || 0)}</td><td class="num">${esc(rs(row.revenue))}</td></tr>`).join('')}
-          <tr class="strong"><td>Total</td><td class="qty">${esc(items.reduce((sum, row) => sum + (Number(row.quantity) || 0), 0))}</td><td class="num">${esc(rs(items.reduce((sum, row) => sum + (Number(row.revenue) || 0), 0)))}</td></tr>
-        </tbody>
-      </table>` : '<p class="empty">No items sold.</p>')
-
-  const wastedSection = sectionHtml('Wasted Items Summary', wasted.length ? `
-      <table class="items">
-        <thead><tr><th>Item Name</th><th class="qty">Qty</th><th class="num">Amount</th></tr></thead>
-        <tbody>
-          ${wasted.map((row) => `<tr><td>${esc(row.name || 'Item')}</td><td class="qty">${esc(row.quantity || 0)}</td><td class="num">${esc(rs(row.amount ?? row.revenue))}</td></tr>`).join('')}
-        </tbody>
-      </table>` : (hasValue(report.wastedItems) || hasValue(report.wasted) ? '<p class="empty">No wasted items during this shift.</p>' : ''))
-
-  const returnedSection = sectionHtml('Returned Items Summary', returned.length ? `
-      <table class="items">
-        <thead><tr><th>Item Name</th><th class="qty">Qty</th><th class="num">Amount</th></tr></thead>
-        <tbody>
-          ${returned.map((row) => `<tr><td>${esc(row.name || 'Item')}</td><td class="qty">${esc(row.quantity || 0)}</td><td class="num">${esc(rs(row.amount ?? row.revenue))}</td></tr>`).join('')}
-        </tbody>
-      </table>` : (hasValue(report.returnedItems) || hasValue(report.returned) ? '<p class="empty">No returned items during this shift.</p>' : ''))
-
-  const drawerSection = drawer
-    ? gridSection('Drawer Cash Details', [
-      ['Starting Balance', moneyOrCount(pickValue(drawer, ['startingBalance', 'openingFloat', 'openingBalance']))],
-      ['System Cash (Starting Balance + Cash Orders)', moneyOrCount(pickValue(drawer, ['systemCash', 'expectedBeforeTips']))],
-      ['Cash Tips', moneyOrCount(pickValue(drawer, ['cashTips']))],
-      ['Cash In', moneyOrCount(pickValue(drawer, ['cashIn']))],
-      ['Cash Pull', moneyOrCount(pickValue(drawer, ['cashPull', 'cashOut']))],
-      ['Expected Closing Cash', moneyOrCount(pickValue(drawer, ['expectedClosingCash', 'expected']))],
-      ['Ending Balance', moneyOrCount(pickValue(drawer, ['endingBalance', 'counted', 'closingBalance']))],
-      ['Cash Difference', moneyOrCount(pickValue(drawer, ['cashDifference', 'variance', 'difference'])), true],
-      ['Cash Sales', moneyOrCount(pickValue(drawer, ['cashSales']))],
-      ['Cash Expenses', moneyOrCount(pickValue(drawer, ['cashExpenses']))],
-    ])
-    : ''
-
-  const expensesSection = sectionHtml('Expenses', expenses.length ? `
+  const expensesSection = expenses.length
+    ? sectionHtml('Expenses', `
       <table class="items">
         <thead><tr><th>Date</th><th>Expense</th><th class="num">Amount</th></tr></thead>
         <tbody>
           ${expenses.map((row) => `<tr><td>${esc(row.expenseDate || '')}</td><td>${esc([row.title, row.category].filter(Boolean).join(' · '))}</td><td class="num">${esc(rs(row.amount))}</td></tr>`).join('')}
           <tr class="strong"><td colspan="2">Total</td><td class="num">${esc(rs(expenseTotal))}</td></tr>
         </tbody>
-      </table>` : `<p class="empty">No expenses. Total ${esc(rs(summary.expenses))}</p>`)
+      </table>`)
+    : ''
 
   return `<!DOCTYPE html>
 <html>
@@ -805,18 +729,12 @@ function buildSalesReportHtml(report) {
       ${report.branch ? `<tr><td>Branch</td><td class="num">${esc(report.branch)}</td></tr>` : ''}
     </table>
     ${shiftSection}
+    ${salesSnapshot}
     ${orderDetails}
     ${report.foodpandaNote || summary.foodpandaNote ? `<p class="note">${esc(report.foodpandaNote || summary.foodpandaNote)}</p>` : ''}
     ${orderTypeSection}
-    ${cashSection}
-    ${creditSection}
     ${channelSection}
     ${paymentsSection}
-    ${tipsSection}
-    ${itemsSection}
-    ${wastedSection}
-    ${returnedSection}
-    ${drawerSection}
     ${expensesSection}
   </div>
   ${PRINT_SCRIPT}

@@ -11,7 +11,7 @@ import { PendingBellBadge, usePendingOrders } from '../components/orders/Pending
 import { usePos } from '../context/PosContext'
 
 export default function TopBar({ onBack, onHome, onOrders, onKitchen, onMore, onBell }) {
-  const { user, refreshDesk, refreshing, signOut, branchLabel, can } = usePos()
+  const { user, refreshDesk, refreshing, signOut, branchLabel, can, kitchenEnabled } = usePos()
   const pending = usePendingOrders()
   const location = useLocation()
   const onHomePage = location.pathname === '/'
@@ -132,7 +132,7 @@ export default function TopBar({ onBack, onHome, onOrders, onKitchen, onMore, on
           <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
           Refresh
         </button>
-        {can('kitchen:read') && <Pill icon={ChefHat} label="Kitchen" onClick={onKitchen} />}
+        {kitchenEnabled && can('kitchen:read') && <Pill icon={ChefHat} label="Kitchen" onClick={onKitchen} />}
         <Pill icon={LayoutGrid} label="More" onClick={onMore} />
         </div>
         <div ref={profileRef} className="relative shrink-0">

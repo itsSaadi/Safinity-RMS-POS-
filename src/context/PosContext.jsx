@@ -2,6 +2,8 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { OPENING_FLOAT, seedExpenses } from '../data/seed'
 import {
   apiStatusToPrep,
+  asList,
+  branchUsesKitchen,
   buildOrderItemsPayload,
   can,
   canEditOrder,
@@ -19,9 +21,11 @@ import {
   fetchCurrentShift,
   fetchCustomers,
   fetchDeliveryCharges,
+  fetchDiscounts,
   fetchMe,
   fetchOrders,
   fetchPaymentTypes,
+  fetchVouchers,
   fetchRiders,
   fetchTables,
   fetchWaiters,
@@ -66,6 +70,7 @@ import { isLocalOrderId, isNetworkError, overlayOrderPatches, pendingForBranch, 
 import { hydrateChoiceMap, lineGroups } from '../utils/choices'
 import { closedCartMessage, readBranchGate } from '../utils/branchHours'
 import { orderLabel, uid } from '../utils/format'
+import { computePromoDiscount, mapPromos, voucherAvailable } from '../utils/promos'
 import { itemSignature } from '../utils/printInvoice'
 import { printPlacedOrder } from '../printing/printOrder'
 import { watchPrintSettings } from '../printing/printSettings'
@@ -106,6 +111,8 @@ const emptyCart = {
   externalRef: '',
   notes: '',
   discount: 0,
+  discountId: '',
+  voucherId: '',
   quote: null,
 }
 
@@ -257,6 +264,7 @@ export function PosProvider({ children }) {
     return row?.name || row?.label || ''
   })
   const [taxInclusive, setTaxInclusive] = useState(false)
+  const [kitchenEnabled, setKitchenEnabled] = useState(() => branchUsesKitchen(getStoredUser()?.branch))
   const [cashTaxPercent, setCashTaxPercent] = useState(0)
   const [cardTaxPercent, setCardTaxPercent] = useState(0)
   const [deliveryFee, setDeliveryFee] = useState(0)
@@ -309,6 +317,8 @@ export function PosProvider({ children }) {
   const [waiters, setWaiters] = useState(() => seedDesk.current?.waiters || [])
   const [zones, setZones] = useState([])
   const [paymentTypes, setPaymentTypes] = useState(() => seedDesk.current?.paymentTypes?.length ? seedDesk.current.paymentTypes : fallbackPaymentTypes)
+  const [discounts, setDiscounts] = useState(() => mapPromos(getStoredUser()?.branch?.discounts))
+  const [vouchers, setVouchers] = useState(() => mapPromos(getStoredUser()?.branch?.vouchers).filter(voucherAvailable))
   const [cart, setCart] = useState(readCart)
   const [orders, setOrders] = useState(() => overlayOrderPatches(seedOrders.current?.orders || [], readOrderPatches(), getStoredBranchId()).filter(isOpenOrder))
   const [history, setHistory] = useState(() => overlayOrderPatches(seedOrders.current?.orders || [], readOrderPatches(), getStoredBranchId()))
@@ -378,6 +388,55 @@ export function PosProvider({ children }) {
 
   const dismissToast = (id) => setToasts((current) => current.filter((item) => item.id !== id))
 
+  const applyPromosFromBranch = (branch) => {
+    const nextDiscounts = mapPromos(branch?.discounts)
+    const nextVouchers = mapPromos(branch?.vouchers).filter(voucherAvailable)
+    setDiscounts(nextDiscounts)
+    setVouchers(nextVouchers)
+    return { discounts: nextDiscounts, vouchers: nextVouchers }
+  }
+
+  const loadPromos = async (selectedBranchId = branchId, person = user) => {
+    if (!selectedBranchId || !person) {
+      setDiscounts([])
+      setVouchers([])
+      return { discounts: [], vouchers: [] }
+    }
+    const fromBranch = applyPromosFromBranch(person.branch)
+    const canDiscount = can(person, 'discount:read') || person.role === 'SUPER_ADMIN'
+    const canVoucher = can(person, 'voucher:read') || person.role === 'SUPER_ADMIN'
+    if (!canDiscount && !canVoucher) return fromBranch
+    try {
+      const [discountPayload, voucherPayload] = await Promise.all([
+        canDiscount ? fetchDiscounts({ branchId: selectedBranchId, isActive: true }).catch(() => null) : Promise.resolve(null),
+        canVoucher ? fetchVouchers({ branchId: selectedBranchId, isActive: true }).catch(() => null) : Promise.resolve(null),
+      ])
+      const nextDiscounts = discountPayload != null ? mapPromos(asList(discountPayload)) : fromBranch.discounts
+      const nextVouchers = voucherPayload != null
+        ? mapPromos(asList(voucherPayload)).filter(voucherAvailable)
+        : fromBranch.vouchers
+      setDiscounts(nextDiscounts)
+      setVouchers(nextVouchers)
+      setUser((current) => {
+        if (!current?.branch) return current
+        if (current.branch.id && String(current.branch.id) !== String(selectedBranchId)) return current
+        const updated = {
+          ...current,
+          branch: {
+            ...current.branch,
+            discounts: nextDiscounts,
+            vouchers: nextVouchers,
+          },
+        }
+        rememberUser(updated)
+        return updated
+      })
+      return { discounts: nextDiscounts, vouchers: nextVouchers }
+    } catch {
+      return fromBranch
+    }
+  }
+
   const applyUser = (person) => {
     const next = {
       ...person,
@@ -389,6 +448,8 @@ export function PosProvider({ children }) {
     }
     setUser(next)
     rememberUser(next)
+    if (next.branch) setKitchenEnabled(branchUsesKitchen(next.branch))
+    applyPromosFromBranch(next.branch)
 
     const enabled = mapRestaurantOrderTypes(next.restaurant?.orderTypes)
     if (enabled.length) {
@@ -661,6 +722,7 @@ export function PosProvider({ children }) {
   const applyBranchMeta = (branch) => {
     if (!branch) {
       setTaxInclusive(false)
+      setKitchenEnabled(true)
       setCashTaxPercent(0)
       setCardTaxPercent(0)
       setDeliveryFee(0)
@@ -668,6 +730,7 @@ export function PosProvider({ children }) {
       return
     }
     setTaxInclusive(Boolean(branch.taxInclusive))
+    setKitchenEnabled(branchUsesKitchen(branch))
     setCashTaxPercent(Math.max(0, Number(branch.cashTaxPercent) || 0))
     setCardTaxPercent(Math.max(0, Number(branch.cardTaxPercent) || 0))
     setDeliveryFee(Math.max(0, Number(branch.deliveryFee) || 0))
@@ -771,6 +834,7 @@ export function PosProvider({ children }) {
       }
       await loadBranchData(branchId, user, { force: true, orderType: cart.orderType })
       await loadOrders(branchId, user, { force: true })
+      await loadPromos(branchId, user)
       toast('Menu, lookups, and orders refreshed')
     } catch (error) {
       toast(error.message || 'Could not refresh', 'bad')
@@ -874,11 +938,13 @@ export function PosProvider({ children }) {
       setDeskError('This account cannot read the menu')
       await loadBranchData(selected.id, nextUser, { force: false, orderType: activeCode }).catch(() => {})
       await loadOrders(selected.id, nextUser).catch(() => {})
+      await loadPromos(selected.id, nextUser).catch(() => {})
       return
     }
 
     await loadBranchData(selected.id, nextUser, { force: false, orderType: activeCode })
     await loadOrders(selected.id, nextUser)
+    await loadPromos(selected.id, nextUser)
   }
 
   useEffect(() => {
@@ -956,6 +1022,8 @@ export function PosProvider({ children }) {
     setWaiters([])
     setRiders([])
     setPaymentTypes(fallbackPaymentTypes)
+    setDiscounts([])
+    setVouchers([])
     setOrders([])
     setHistory([])
     setEditingOrder(null)
@@ -973,9 +1041,41 @@ export function PosProvider({ children }) {
     applyBranchMeta(branch)
     await loadBranchData(branch.id, user, { force: false, orderType: cart.orderType })
     await loadOrders(branch.id, user)
+    await loadPromos(branch.id, user)
   }
 
-  const updateCart = (patch) => setCart((current) => ({ ...current, ...patch, quote: null }))
+  const withCartPromo = (cartLike) => {
+    const discountId = String(cartLike.discountId || '')
+    const voucherId = String(cartLike.voucherId || '')
+    if (!discountId && !voucherId) {
+      return {
+        ...cartLike,
+        discountId: '',
+        voucherId: '',
+        discount: 0,
+      }
+    }
+    const discount = discounts.find((row) => row.id === discountId) || null
+    const voucher = vouchers.find((row) => row.id === voucherId) || null
+    const subtotal = (cartLike.lines || []).reduce(
+      (sum, line) => sum + (Number(line.unitPrice) || 0) * (Number(line.qty) || 0),
+      0,
+    )
+    const promo = computePromoDiscount(subtotal, { discount, voucher })
+    return {
+      ...cartLike,
+      discountId: discount?.id || '',
+      voucherId: voucher?.id || '',
+      discount: promo.totalOff,
+    }
+  }
+
+  const updateCart = (patch) => setCart((current) => {
+    const next = { ...current, ...patch, quote: null }
+    if (patch.discountId !== undefined) next.discountId = String(patch.discountId || '')
+    if (patch.voucherId !== undefined) next.voucherId = String(patch.voucherId || '')
+    return withCartPromo(next)
+  })
 
   const setOrderType = (typeOrCode) => {
     const match = typeof typeOrCode === 'object'
@@ -1007,7 +1107,7 @@ export function PosProvider({ children }) {
         && `${itemSignature(row)}|${String(row.instructions || '').trim().toLowerCase()}` === key
       ))
       if (match) {
-        return {
+        return withCartPromo({
           ...current,
           quote: null,
           lines: current.lines.map((row) => (
@@ -1015,9 +1115,9 @@ export function PosProvider({ children }) {
               ? { ...row, qty: Math.max(1, Number(row.qty) || 1) + Math.max(1, Number(line.qty) || 1) }
               : row
           )),
-        }
+        })
       }
-      return { ...current, quote: null, lines: [...current.lines, { ...line, id: uid('line') }] }
+      return withCartPromo({ ...current, quote: null, lines: [...current.lines, { ...line, id: uid('line') }] })
     })
     setRecentIds((current) => [line.productId, ...current.filter((id) => id !== line.productId)].slice(0, 6))
     toast(`${line.name} added`)
@@ -1026,7 +1126,7 @@ export function PosProvider({ children }) {
   const updateLine = (lineId, line) => {
     const existing = cart.lines.find((item) => item.id === lineId)
     if (existing && Number(line?.qty) > Number(existing.qty) && refuseClosedCart()) return
-    setCart((current) => ({
+    setCart((current) => withCartPromo({
       ...current,
       quote: null,
       lines: current.lines.map((item) => (
@@ -1041,7 +1141,7 @@ export function PosProvider({ children }) {
   const setQty = (lineId, qty) => {
     const existing = cart.lines.find((item) => item.id === lineId)
     if (existing && qty > existing.qty && refuseClosedCart()) return
-    setCart((current) => ({
+    setCart((current) => withCartPromo({
       ...current,
       quote: null,
       lines: current.lines.map((line) => (line.id === lineId ? { ...line, qty: Math.max(1, qty) } : line)),
@@ -1049,7 +1149,11 @@ export function PosProvider({ children }) {
   }
 
   const removeLine = (lineId) => {
-    setCart((current) => ({ ...current, quote: null, lines: current.lines.filter((line) => line.id !== lineId) }))
+    setCart((current) => withCartPromo({
+      ...current,
+      quote: null,
+      lines: current.lines.filter((line) => line.id !== lineId),
+    }))
   }
 
   const clearCart = () => {
@@ -1140,6 +1244,8 @@ export function PosProvider({ children }) {
       externalRef: order.externalRef || '',
       notes: cartNoteText(order.notes),
       discount: Number(order.discountAmount) || 0,
+      discountId: order.discountId || '',
+      voucherId: order.voucherId || '',
       serviceCharge: Number(order.serviceCharge) || 0,
       deliveryCharge: Number(order.deliveryCharge) || 0,
       deliveryDistanceKm: order.deliveryDistanceKm ?? '',
@@ -1192,7 +1298,8 @@ export function PosProvider({ children }) {
         String(cart.notes || '').trim(),
         payment.notes,
       ].filter(Boolean).join('\n') || undefined,
-      discountAmount: Number(cart.discount) || 0,
+      ...(objectIdOrNull(cart.discountId) ? { discountId: objectIdOrNull(cart.discountId) } : {}),
+      ...(objectIdOrNull(cart.voucherId) ? { voucherId: objectIdOrNull(cart.voucherId) } : {}),
       taxPercent,
       serviceCharge: cartCharges(cart, fees).service,
       deliveryCharge: deliveryLike ? cartCharges(cart, fees).delivery : 0,
@@ -1291,6 +1398,19 @@ export function PosProvider({ children }) {
       throw error
     }
     let mapped = mapOrder(updated, { customer: cart.customer, phone: cart.phone, address: cart.address })
+
+    if (!kitchenEnabled && mapped.apiStatus !== 'DISPATCHED' && mapped.prepStatus !== 'dispatched' && mapped.prepStatus !== 'cancelled') {
+      try {
+        const staged = await updateOrderStatus(mapped.id, 'DISPATCHED')
+        mapped = mapOrder(staged, { customer: cart.customer, phone: cart.phone, address: cart.address }) || {
+          ...mapped,
+          prepStatus: 'dispatched',
+          apiStatus: 'DISPATCHED',
+        }
+      } catch {
+        mapped = { ...mapped, prepStatus: 'dispatched', apiStatus: 'DISPATCHED' }
+      }
+    }
 
     if (payNow && mapped.paymentStatus !== 'paid') {
       if (!can(user, 'order:pay') && user.role !== 'SUPER_ADMIN') {
@@ -1398,13 +1518,18 @@ export function PosProvider({ children }) {
         balance: payNow ? 0 : totals.total,
         amount: totals.total,
         amountReturn: payNow ? Math.max(0, Number(payment.change) || 0) : 0,
-        prepStatus: 'new',
-        apiStatus: 'PENDING',
+        prepStatus: kitchenEnabled ? 'new' : 'dispatched',
+        apiStatus: kitchenEnabled ? 'PENDING' : 'DISPATCHED',
         taxInclusive,
         taxPercent: body.taxPercent,
         taxAmount: totals.tax,
         subtotal: totals.subtotal,
         discountAmount: totals.discount,
+        discountId: cart.discountId || '',
+        discountName: discounts.find((row) => row.id === cart.discountId)?.name || '',
+        voucherId: cart.voucherId || '',
+        voucherCode: vouchers.find((row) => row.id === cart.voucherId)?.code || '',
+        voucherName: vouchers.find((row) => row.id === cart.voucherId)?.name || '',
         serviceCharge: totals.service,
         deliveryCharge: totals.delivery,
         deliveryDistanceKm: body.deliveryDistanceKm ?? '',
@@ -1462,6 +1587,20 @@ export function PosProvider({ children }) {
       throw error
     }
     let mapped = mapOrder(created, { customer: cart.customer, phone: cart.phone, address: cart.address })
+
+    // No kitchen at this branch: skip prep stages and mark dispatched.
+    if (!kitchenEnabled && mapped.apiStatus !== 'DISPATCHED' && mapped.prepStatus !== 'dispatched' && mapped.prepStatus !== 'cancelled') {
+      try {
+        const updated = await updateOrderStatus(mapped.id, 'DISPATCHED')
+        mapped = mapOrder(updated, { customer: cart.customer, phone: cart.phone, address: cart.address }) || {
+          ...mapped,
+          prepStatus: 'dispatched',
+          apiStatus: 'DISPATCHED',
+        }
+      } catch {
+        mapped = { ...mapped, prepStatus: 'dispatched', apiStatus: 'DISPATCHED' }
+      }
+    }
 
     if (payNow) {
       if (!can(user, 'order:pay') && user.role !== 'SUPER_ADMIN') {
@@ -1994,6 +2133,7 @@ export function PosProvider({ children }) {
       branchId,
       branchLabel,
       taxInclusive,
+      kitchenEnabled,
       cashTaxPercent,
       cardTaxPercent,
       deliveryFee,
@@ -2017,6 +2157,8 @@ export function PosProvider({ children }) {
       waiters,
       zones,
       paymentTypes,
+      discounts,
+      vouchers,
       orderTypes,
       productById,
       cart,
@@ -2068,7 +2210,7 @@ export function PosProvider({ children }) {
       openShift,
       closeShift,
     }),
-    [theme, user, booting, deskError, menuLoading, lookupsLoading, refreshing, branches, branchId, branchLabel, taxInclusive, cashTaxPercent, cardTaxPercent, deliveryFee, serviceFee, deliveryCharges, offline, networkOnline, manualOffline, offlineQueue, orderPatches, syncing, products, categories, tables, waiters, zones, paymentTypes, orderTypes, cart, orders, history, ordersLoading, expenses, riders, recentIds, toasts, closing, collectingId, editingOrder, branchShift],
+    [theme, user, booting, deskError, menuLoading, lookupsLoading, refreshing, branches, branchId, branchLabel, taxInclusive, kitchenEnabled, cashTaxPercent, cardTaxPercent, deliveryFee, serviceFee, deliveryCharges, offline, networkOnline, manualOffline, offlineQueue, orderPatches, syncing, products, categories, tables, waiters, zones, paymentTypes, discounts, vouchers, orderTypes, cart, orders, history, ordersLoading, expenses, riders, recentIds, toasts, closing, collectingId, editingOrder, branchShift],
   )
 
   return <PosContext.Provider value={value}>{children}</PosContext.Provider>

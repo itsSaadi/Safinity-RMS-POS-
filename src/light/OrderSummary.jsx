@@ -10,7 +10,13 @@ const DELIVERY = new Set(['delivery', 'foodpanda', 'bite'])
 
 export default function OrderSummary({ totals, methodLabel, onMethod }) {
   const [open, setOpen] = useState(false)
-  const { cart, updateCart, serviceFee, deliveryFee, deliveryCharges } = usePos()
+  const { cart, updateCart, serviceFee, deliveryFee, deliveryCharges, discounts, vouchers } = usePos()
+  const discountPreset = discounts.find((row) => row.id === cart.discountId)
+  const voucherPreset = vouchers.find((row) => row.id === cart.voucherId)
+  const discountLabel = [
+    discountPreset?.name,
+    voucherPreset?.code || voucherPreset?.name,
+  ].filter(Boolean).join(' · ') || 'Discount'
   const channel = channelFromOrderCode(cart.orderType)
   const fees = { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 }
   const deliveryLike = DELIVERY.has(channel)
@@ -56,7 +62,7 @@ export default function OrderSummary({ totals, methodLabel, onMethod }) {
       {open && (
         <div className="mt-2 space-y-1 text-xs text-[var(--pos-muted)]">
           <Row label="Subtotal" value={money(totals.subtotal)} />
-          <Row label="Discount" value={money(totals.discount)} />
+          <Row label={discountLabel} value={money(totals.discount)} />
           <Row label="Taxable" value={money(totals.taxable ?? Math.max(0, totals.subtotal - totals.discount))} />
           <Row label={taxLabel} value={money(totals.tax)} />
           <Row label="Service" value={money(service)} />

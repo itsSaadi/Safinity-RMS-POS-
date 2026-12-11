@@ -4,8 +4,6 @@ import { channelFromOrderCode } from '../api'
 import { usePos } from '../context/PosContext'
 import { OfflineBar } from '../components/OfflineToggle'
 import { kitchenAdditions, preparePrintWindow, printInvoice, printKitchenAdditions } from '../utils/printInvoice'
-import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../printing/printOrder'
-import { usesQzTray } from '../printing/printSettings'
 import { BranchClosed, useBranchGate } from '../components/BranchHours'
 import OpenShiftCard from '../components/OpenShiftCard'
 import ModuleLoader from '../components/ui/ModuleLoader'
@@ -20,8 +18,7 @@ import TopBar from './TopBar'
 
 export default function LightCounter() {
   const navigate = useNavigate()
-  const { products, productById, addLine, updateLine, toast, cart, cancelEditOrder, menuLoading, placeOrder, user, branchLabel, shiftRequired, currentShift, editingOrder, tables } = usePos()
-  const payingLater = useRef(false)
+  const { products, productById, addLine, updateLine, toast, cart, cancelEditOrder, menuLoading, placeOrder, user, branchLabel, shiftRequired, currentShift, editingOrder, tables, kitchenEnabled } = usePos()
   const openingOrder = useRef(false)
   const [category, setCategory] = useState('all')
   const [query, setQuery] = useState('')
@@ -129,7 +126,7 @@ export default function LightCounter() {
           onRider={() => openDialog('rider')}
           onMethod={() => openDialog('method')}
           onPrint={async () => {
-            if (openingOrder.current || payingLater.current) return
+            if (openingOrder.current) return
             if (!cart.lines.length) {
               toast('Add a dish to start the order', 'warn')
               return
@@ -147,13 +144,6 @@ export default function LightCounter() {
               toast('Add the platform order number', 'warn')
               return
             }
-            let kitchenWin = null
-            try {
-              kitchenWin = preparePrintWindow()
-            } catch (error) {
-              toast(error.message || 'Allow pop-ups to print invoices', 'bad')
-              return
-            }
             const printCtx = {
               user,
               branchLabel,
@@ -163,10 +153,19 @@ export default function LightCounter() {
             const selectedTable = tables.find((table) => table.id === cart.tableId)
             const cartLines = cart.lines.map((line) => ({ ...line }))
             const editing = Boolean(editingOrder?.id)
-            if (editing && !kitchenAdditions(cartLines).length) {
-              kitchenWin.close()
-              toast('No new items to send to kitchen', 'warn')
-              return
+            let kitchenWin = null
+            if (kitchenEnabled) {
+              try {
+                kitchenWin = preparePrintWindow()
+              } catch (error) {
+                toast(error.message || 'Allow pop-ups to print invoices', 'bad')
+                return
+              }
+              if (editing && !kitchenAdditions(cartLines).length) {
+                kitchenWin.close()
+                toast('No new items to send to kitchen', 'warn')
+                return
+              }
             }
             openingOrder.current = true
             try {
@@ -183,14 +182,16 @@ export default function LightCounter() {
                 waiter: order.waiter || cart.waiter,
                 notes: order.notes || cart.notes,
               }
-              if (editing) {
-                const printed = printKitchenAdditions(ticket, cartLines, printCtx, kitchenWin)
-                if (!printed) toast('Order updated — no new kitchen items', 'warn')
-              } else {
-                printInvoice('kitchen', {
-                  ...ticket,
-                  kitchenItems: cartLines,
-                }, printCtx, kitchenWin)
+              if (kitchenEnabled) {
+                if (editing) {
+                  const printed = printKitchenAdditions(ticket, cartLines, printCtx, kitchenWin)
+                  if (!printed) toast('Order updated — no new kitchen items', 'warn')
+                } else {
+                  printInvoice('kitchen', {
+                    ...ticket,
+                    kitchenItems: cartLines,
+                  }, printCtx, kitchenWin)
+                }
               }
               resetTicketUi()
             } catch (error) {
@@ -213,15 +214,18 @@ export default function LightCounter() {
               openDialog('customer')
               return
             }
-            if (payMethod === 'later') setPayMethod('cash')
-            openDialog('pay')
-          }}
-          onPayLater={async () => {
-            if (payingLater.current || openingOrder.current) return
+            if ((channel === 'foodpanda' || channel === 'bite') && !String(cart.externalRef || '').trim()) {
+              toast('Add the platform order number', 'warn')
+              return
+            }
             if (!cart.lines.length) {
               toast('Add a dish to start the order', 'warn')
               return
             }
+            if (payMethod === 'later') setPayMethod('cash')
+            openDialog('pay')
+          }}
+          onPayLater={() => {
             const channel = channelFromOrderCode(cart.orderType)
             if (channel === 'dine-in' && !cart.tableId) {
               openDialog('table')
@@ -235,41 +239,13 @@ export default function LightCounter() {
               toast('Add the platform order number', 'warn')
               return
             }
-            let preview = null
-            if (!usesQzTray(user)) {
-              try {
-                preview = preparePrintWindow()
-                armCustomerPrintWindow(preview)
-              } catch (error) {
-                toast(error.message || 'Allow pop-ups to print invoices', 'bad')
-                return
-              }
+            if (!cart.lines.length) {
+              toast('Add a dish to start the order', 'warn')
+              return
             }
-            payingLater.current = true
-            const printCtx = {
-              user,
-              branchLabel,
-              restaurant: user?.restaurant || {},
-              productById,
-            }
-            try {
-              const order = await placeOrder({
-                method: 'later',
-                status: 'unpaid',
-                received: 0,
-              })
-              if (order?.offline) {
-                const win = consumeArmedPrintWindow() || preview
-                if (win) printInvoice('customer', order, printCtx, win)
-              }
-              resetTicketUi()
-            } catch (error) {
-              consumeArmedPrintWindow()
-              preview?.close()
-              toast(error.message || 'Could not send the order', 'bad')
-            } finally {
-              payingLater.current = false
-            }
+            // Place order = paid now — same payment dialog as Complete order.
+            if (payMethod === 'later') setPayMethod('cash')
+            openDialog('pay')
           }}
           onCancelEdit={() => {
             cancelEditOrder()

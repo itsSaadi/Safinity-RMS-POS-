@@ -28,8 +28,11 @@ function linkActive(path, link) {
 }
 
 function useNavLinks() {
-  const { can } = usePos()
-  return links.filter((link) => !link.permission || can(link.permission))
+  const { can, kitchenEnabled } = usePos()
+  return links.filter((link) => {
+    if (link.to === '/kitchen' && !kitchenEnabled) return false
+    return !link.permission || can(link.permission)
+  })
 }
 
 export default function TopBar() {

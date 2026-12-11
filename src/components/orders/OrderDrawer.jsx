@@ -8,7 +8,7 @@ import EmptyNote from '../EmptyNote'
 import DealLines from '../ui/DealLines'
 import PrintInvoiceMenu from './PrintInvoiceMenu'
 
-export default function OrderDrawer({ order, onClose, readOnly = false, deskActions = false, onStatus }) {
+export default function OrderDrawer({ order, onClose, readOnly = false, deskActions = false, kitchenEnabled = true, onStatus }) {
   const { startCollect, cancelOrder, can, startEditOrder, canEditOrder, productById } = usePos()
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
@@ -57,6 +57,15 @@ export default function OrderDrawer({ order, onClose, readOnly = false, deskActi
           {order.rider && <Meta label="Rider" value={order.rider} />}
           {order.address && <Meta label="Address" value={order.address} />}
           {order.externalRef && <Meta label="Platform ref" value={order.externalRef} />}
+          {(order.discountName || order.discountAmount > 0) && (
+            <Meta
+              label="Discount"
+              value={[order.discountName, order.discountAmount ? pkr(order.discountAmount) : ''].filter(Boolean).join(' · ')}
+            />
+          )}
+          {(order.voucherCode || order.voucherName) && (
+            <Meta label="Voucher" value={[order.voucherCode, order.voucherName].filter(Boolean).join(' — ')} />
+          )}
           {orderNote(order.notes) && <Meta label="Order note" value={orderNote(order.notes)} />}
         </div>
         <div className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto px-3.5 pb-2">
@@ -80,7 +89,7 @@ export default function OrderDrawer({ order, onClose, readOnly = false, deskActi
             <span className="text-lg font-extrabold leading-none text-[#0f172a]">{pkr(order.amount)}</span>
           </div>
           {order.balance > 0 && <p className="text-xs font-bold text-[#b45309]">Balance {pkr(order.balance)}</p>}
-          {deskActions && order.prepStatus !== 'cancelled' && (
+          {kitchenEnabled && deskActions && order.prepStatus !== 'cancelled' && (
             <label className="block text-[10px] font-bold uppercase tracking-wide text-[#64748b]">
               Status
               <select
