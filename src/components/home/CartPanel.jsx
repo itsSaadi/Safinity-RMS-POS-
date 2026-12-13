@@ -215,12 +215,12 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
         <PromoSelects />
         <div className={`grid gap-2 ${deliveryLike ? 'grid-cols-2' : 'grid-cols-1'}`}>
           <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
-            Service
+            Service charges
             <input
               type="text"
               inputMode="decimal"
               autoComplete="off"
-              value={cart.serviceCharge == null || cart.serviceCharge === '' ? serviceFee : cart.serviceCharge}
+              value={cart.serviceCharge == null || cart.serviceCharge === '' ? '' : cart.serviceCharge}
               onChange={(event) => updateCart({ serviceCharge: numericText(event.target.value) })}
               className="mt-1 h-11 w-full rounded-2xl border border-line bg-bg px-3 text-sm font-semibold text-ink"
             />
@@ -256,7 +256,7 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
           value={pkr(totals.discount)}
         />
         <Row label="Tax 15%" value={pkr(totals.tax)} />
-        <Row label="Service" value={pkr(totals.service || 0)} />
+        <Row label="Service charges" value={pkr(totals.service || 0)} />
         {deliveryLike && <Row label="Delivery" value={`RS ${Math.round(Number(totals.delivery) || 0).toLocaleString('en-PK')}`} />}
         <div className="mt-3 flex items-end justify-between">
           <span className="text-xs uppercase tracking-[0.16em] text-white/50">Grand total</span>

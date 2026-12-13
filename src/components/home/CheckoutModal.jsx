@@ -3,9 +3,8 @@ import { Banknote, Check, CreditCard, Smartphone, Wallet, X } from 'lucide-react
 import { useNavigate } from 'react-router-dom'
 import { resolveTaxPercent, summarize, usePos } from '../../context/PosContext'
 import { cashSuggestions, numericText, orderLabel, pkr } from '../../utils/format'
-import { INVOICE_TYPES, preparePrintWindow, printInvoice } from '../../utils/printInvoice'
-import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../../printing/printOrder'
-import { usesQzTray } from '../../printing/printSettings'
+import { preparePrintWindow, printInvoice } from '../../utils/printInvoice'
+import { armPlacePrintWindows, consumeArmedKitchenWindow, consumeArmedPrintWindow } from '../../printing/printOrder'
 import Overlay from '../ui/Overlay'
 import { BusySpinner } from '../ui/ModuleLoader'
 
@@ -13,7 +12,6 @@ export default function CheckoutModal({ onClose }) {
   const navigate = useNavigate()
   const { cart, placeOrder, paymentTypes, updateCart, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, orderChannel, user, branchLabel, toast, editingOrder, productById, kitchenEnabled } = usePos()
   const editing = Boolean(editingOrder?.id)
-  const invoiceTypes = kitchenEnabled ? INVOICE_TYPES : INVOICE_TYPES.filter((item) => item.id !== 'kitchen')
   const payNowMethods = paymentTypes.filter((item) => item.kind !== 'later')
   const selectedPayment = payNowMethods.find((item) => item.id === cart.paymentTypeId)
     || payNowMethods.find((item) => item.kind === (payNowMethods[0]?.kind))
@@ -100,16 +98,21 @@ export default function CheckoutModal({ onClose }) {
       branchLabel,
       restaurant: user?.restaurant || {},
       productById,
+      kitchenEnabled,
     }
     let invoiceWindow = null
-    if (wasEditing || !usesQzTray(user)) {
-      try {
+    let kitchenWindow = null
+    try {
+      if (wasEditing) {
         invoiceWindow = preparePrintWindow()
-        if (!wasEditing) armCustomerPrintWindow(invoiceWindow)
-      } catch (error) {
-        toast(error.message || 'Allow pop-ups to print the invoice', 'bad')
-        return
+      } else {
+        const armed = armPlacePrintWindows(user, { kitchen: kitchenEnabled })
+        invoiceWindow = armed.customer
+        kitchenWindow = armed.kitchen
       }
+    } catch (error) {
+      toast(error.message || 'Allow pop-ups to print the invoice', 'bad')
+      return
     }
     setBusy(true)
     try {
@@ -123,7 +126,10 @@ export default function CheckoutModal({ onClose }) {
         }
       } else if (order?.offline) {
         const win = consumeArmedPrintWindow() || invoiceWindow
+        const kot = consumeArmedKitchenWindow() || kitchenWindow
         if (win) printInvoice('customer', order, printCtx, win)
+        if (kitchenEnabled && kot) printInvoice('kitchen', order, printCtx, kot)
+        else kot?.close()
       }
       if (wasEditing) {
         onClose?.()
@@ -133,7 +139,9 @@ export default function CheckoutModal({ onClose }) {
       setDone({ ...order, change, wallet, txn, creditName })
     } catch (error) {
       consumeArmedPrintWindow()
+      consumeArmedKitchenWindow()
       invoiceWindow?.close()
+      kitchenWindow?.close()
       setError(error.message || 'The order did not go through')
     } finally {
       setBusy(false)
@@ -141,7 +149,6 @@ export default function CheckoutModal({ onClose }) {
   }
 
   if (done) {
-    const printCtx = { user, branchLabel, restaurant: user?.restaurant || {}, productById }
     return (
       <Overlay onClose={onClose} className="max-w-lg rounded-[32px]">
         <div className="p-6">
@@ -156,47 +163,7 @@ export default function CheckoutModal({ onClose }) {
             {done.paymentMethod === 'cash' && <div className="flex justify-between"><span>Change</span><strong>{pkr(done.change)}</strong></div>}
             {done.balance > 0 && <div className="flex justify-between"><span>Balance</span><strong>{pkr(done.balance)}</strong></div>}
           </div>
-          {!usesQzTray(user) && (
-            <div className="mt-4 grid gap-2">
-              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">Print invoice</p>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {invoiceTypes.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      try {
-                        printInvoice(item.id, done, printCtx)
-                      } catch (error) {
-                        toast(error.message || 'Could not print', 'bad')
-                      }
-                    }}
-                    className="h-11 rounded-2xl bg-soft text-xs font-bold"
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          <div className="mt-4 flex gap-2">
-            {!usesQzTray(user) && (
-              <button
-                type="button"
-                onClick={() => {
-                  try {
-                    printInvoice('customer', done, printCtx)
-                  } catch (error) {
-                    toast(error.message || 'Could not print', 'bad')
-                  }
-                }}
-                className="h-12 flex-1 rounded-2xl bg-soft font-bold"
-              >
-                Print customer
-              </button>
-            )}
-            <button type="button" onClick={onClose} className="h-12 flex-1 rounded-2xl bg-brand font-bold text-white">New order</button>
-          </div>
+          <button type="button" onClick={onClose} className="mt-4 h-12 w-full rounded-2xl bg-brand font-bold text-white">New order</button>
         </div>
       </Overlay>
     )
@@ -213,7 +180,7 @@ export default function CheckoutModal({ onClose }) {
           <Mini label="Subtotal" value={pkr(totals.subtotal)} />
           <Mini label="Discount" value={pkr(totals.discount)} />
           <Mini label={totals.taxInclusive ? `Tax incl. (${totals.taxPercent}%)` : `Tax (${totals.taxPercent}%)`} value={pkr(totals.tax)} />
-          <Mini label="Service" value={pkr(totals.service || 0)} />
+          <Mini label="Service charges" value={pkr(totals.service || 0)} />
           {['delivery', 'foodpanda', 'bite'].includes(orderChannel) && (
             <Mini label="Delivery" value={`RS ${Math.round(Number(totals.delivery) || 0).toLocaleString('en-PK')}`} />
           )}

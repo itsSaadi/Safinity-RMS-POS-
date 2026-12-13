@@ -1,6 +1,6 @@
 import { branchUsesKitchen } from '../api'
 import { formatTime, orderLabel, typeLabel } from '../utils/format'
-import { printInvoice } from '../utils/printInvoice'
+import { preparePrintWindow, printInvoice } from '../utils/printInvoice'
 import { planKotJobs } from './kotPlan'
 import { kotTicketHtml } from './kotTemplate'
 import { customerReceiptHtml } from './receiptTemplate'
@@ -16,15 +16,45 @@ import {
 import { connectQz, printHtml, readTerminalMac } from './qz'
 
 let armedWindow = null
+let armedKitchenWindow = null
 
 export function armCustomerPrintWindow(win) {
   armedWindow = win || null
+}
+
+export function armKitchenPrintWindow(win) {
+  armedKitchenWindow = win || null
 }
 
 export function consumeArmedPrintWindow() {
   const win = armedWindow
   armedWindow = null
   return win && !win.closed ? win : null
+}
+
+export function consumeArmedKitchenWindow() {
+  const win = armedKitchenWindow
+  armedKitchenWindow = null
+  return win && !win.closed ? win : null
+}
+
+/** Open customer (+ kitchen) print windows during the click gesture. */
+export function armPlacePrintWindows(user, { kitchen = true } = {}) {
+  const settings = settingsFromUser(user)
+  if (settings.useQzTray) return { customer: null, kitchen: null }
+  const customer = preparePrintWindow()
+  let kitchenWin = null
+  if (kitchen) {
+    try {
+      kitchenWin = preparePrintWindow()
+    } catch (error) {
+      customer.close()
+      throw error
+    }
+  }
+  armCustomerPrintWindow(customer)
+  armKitchenPrintWindow(kitchenWin)
+  return { customer, kitchen: kitchenWin }
 }
 
 function withCategories(order, productById) {
@@ -106,7 +136,8 @@ async function printWithQz(order, settings, ctx) {
   const kitchenOn = ctx.kitchenEnabled != null
     ? Boolean(ctx.kitchenEnabled)
     : branchUsesKitchen(ctx.user?.branch)
-  if (kitchenOn) {
+  const wantKitchen = ctx.printSlips !== 'customer' && kitchenOn
+  if (wantKitchen) {
     const plan = planKotJobs(order, device, settings)
     for (const skipped of plan.skipped) notes.push(skipped.reason)
     const when = order.createdAt ? formatTime(order.createdAt) : ''
@@ -157,22 +188,38 @@ async function printWithQz(order, settings, ctx) {
 }
 
 export function printPlacedOrder(order, ctx = {}) {
-  const target = consumeArmedPrintWindow()
+  const customerTarget = consumeArmedPrintWindow()
+  const kitchenTarget = consumeArmedKitchenWindow()
   const detailed = withCategories(order, ctx.productById)
   const settings = settingsFromUser(ctx.user)
+  const kitchenOn = ctx.kitchenEnabled != null
+    ? Boolean(ctx.kitchenEnabled)
+    : branchUsesKitchen(ctx.user?.branch)
+  const printSlips = ctx.printSlips === 'customer' ? 'customer' : 'both'
   const run = (async () => {
     if (!settings.useQzTray) {
-      browserCustomer(detailed, ctx, target)
+      if (printSlips === 'customer' || printSlips === 'both') {
+        browserCustomer(detailed, ctx, customerTarget)
+      } else {
+        customerTarget?.close()
+      }
+      if (printSlips === 'both' && kitchenOn) {
+        printInvoice('kitchen', detailed, ctx, kitchenTarget || undefined)
+      } else {
+        kitchenTarget?.close()
+      }
       ctx.toast?.('Printed')
       return
     }
-    if (target) target.close()
-    await printWithQz(detailed, settings, ctx)
+    customerTarget?.close()
+    kitchenTarget?.close()
+    await printWithQz(detailed, settings, { ...ctx, printSlips, kitchenEnabled: kitchenOn })
   })()
   return run.catch((error) => {
     console.warn('[print]', error)
     try {
-      target?.close?.()
+      customerTarget?.close?.()
+      kitchenTarget?.close?.()
     } catch {
       // window already closed
     }

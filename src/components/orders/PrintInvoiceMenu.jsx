@@ -26,6 +26,7 @@ export default function PrintInvoiceMenu({
         productById,
         toast,
         branchId: branchId || user?.branch?.id,
+        printSlips: 'customer',
       })
     } catch (error) {
       customerWindow?.close()

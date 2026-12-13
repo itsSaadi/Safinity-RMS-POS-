@@ -8,8 +8,7 @@ import { resolveTaxPercent, summarize, usePos } from '../context/PosContext'
 import { choiceGroupError, choiceHint, choiceIds, groupLimits, hydrateChoiceMap, lineGroups, requiredFieldsOpen, stateKey, toggleGroupChoice } from '../utils/choices'
 import { cashSuggestions, formatTime, itemsLabel, lineMeta, numericText, orderLabel, prepLabel, sameDay } from '../utils/format'
 import { INVOICE_TYPES, kitchenAdditions, preparePrintWindow, printInvoice } from '../utils/printInvoice'
-import { armCustomerPrintWindow, consumeArmedPrintWindow } from '../printing/printOrder'
-import { usesQzTray } from '../printing/printSettings'
+import { armPlacePrintWindows, consumeArmedKitchenWindow, consumeArmedPrintWindow } from '../printing/printOrder'
 import EmptyNote from '../components/EmptyNote'
 import PromoSelects from '../components/PromoSelects'
 import ModuleLoader, { BusySpinner } from '../components/ui/ModuleLoader'
@@ -815,7 +814,7 @@ function OrderCalc({ totals, lines = [], compact = false }) {
           label={`${totals.taxInclusive ? 'Tax incl.' : 'Tax'} (${totals.taxPercent}%)`}
           value={money(totals.tax)}
         />
-        <CalcRow label="Service" value={money(totals.service || 0)} />
+        <CalcRow label="Service charges" value={money(totals.service || 0)} />
         {deliveryLike && <CalcRow label="Delivery" value={`RS ${money(totals.delivery)}`} />}
         <div className={`flex justify-between border-t border-[var(--pos-border)] pt-1.5 font-bold text-[var(--pos-text)] ${compact ? 'text-sm' : 'text-base'}`}>
           <span>Total</span>
@@ -838,7 +837,6 @@ function CalcRow({ label, value }) {
 function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
   const navigate = useNavigate()
   const { cart, placeOrder, toast, paymentTypes, updateCart, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, user, branchLabel, editingOrder, productById, kitchenEnabled } = usePos()
-  const invoiceTypes = kitchenEnabled ? INVOICE_TYPES : INVOICE_TYPES.filter((item) => item.id !== 'kitchen')
   const editing = Boolean(editingOrder?.id)
   const payNowMethods = paymentTypes.filter((item) => item.kind !== 'later')
   const [method, setMethod] = useState(payMethod && payMethod !== 'later' ? payMethod : payNowMethods[0]?.kind || 'cash')
@@ -940,23 +938,28 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
       branchLabel,
       restaurant: user?.restaurant || {},
       productById,
+      kitchenEnabled,
     }
     let invoiceWindow = null
-    if (!usesQzTray(user)) {
-      try {
-        invoiceWindow = preparePrintWindow()
-        armCustomerPrintWindow(invoiceWindow)
-      } catch (error) {
-        toast(error.message || 'Allow pop-ups to print the invoice', 'bad')
-        return
-      }
+    let kitchenWindow = null
+    try {
+      const armed = armPlacePrintWindows(user, { kitchen: kitchenEnabled })
+      invoiceWindow = armed.customer
+      kitchenWindow = armed.kitchen
+    } catch (error) {
+      toast(error.message || 'Allow pop-ups to print the invoice', 'bad')
+      return
     }
     setBusy(true)
     try {
       const order = await placeOrder({ ...payment, wallet, txn })
       if (order?.offline) {
+        const ticket = { ...order, change, amountReturn: change, received: payment.received }
         const win = consumeArmedPrintWindow() || invoiceWindow
-        if (win) printInvoice('customer', { ...order, change, amountReturn: change, received: payment.received }, printCtx, win)
+        const kot = consumeArmedKitchenWindow() || kitchenWindow
+        if (win) printInvoice('customer', ticket, printCtx, win)
+        if (kitchenEnabled && kot) printInvoice('kitchen', ticket, printCtx, kot)
+        else kot?.close()
       }
       setPayMethod('cash')
       if (wasEditing) {
@@ -972,7 +975,9 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
       })
     } catch (err) {
       consumeArmedPrintWindow()
+      consumeArmedKitchenWindow()
       invoiceWindow?.close()
+      kitchenWindow?.close()
       setError(err.message || 'Payment did not go through')
     } finally {
       setBusy(false)
@@ -1000,31 +1005,11 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
   }
 
   if (done) {
-    const printCtx = { user, branchLabel, restaurant: user?.restaurant || {}, productById }
     return (
       <Modal
         title="Ticket sent"
         onClose={close}
-        footer={(
-          <>
-            <Button onClick={close}>New order</Button>
-            {!usesQzTray(user) && (
-              <Button
-                variant="primary"
-                onClick={() => {
-                  try {
-                    const win = preparePrintWindow()
-                    printInvoice('customer', done, printCtx, win)
-                  } catch (error) {
-                    toast(error.message || 'Could not print', 'bad')
-                  }
-                }}
-              >
-                Print customer
-              </Button>
-            )}
-          </>
-        )}
+        footer={<Button variant="primary" onClick={close}>New order</Button>}
       >
         <div className="space-y-3 text-sm">
           <p className="font-semibold">{orderLabel(done)} {kitchenEnabled ? 'is on the kitchen pass' : 'is ready'}</p>
@@ -1032,29 +1017,6 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
           <p className="capitalize">Method {done.paymentMethod}</p>
           {(done.change > 0 || done.amountReturn > 0) && <p>Change {money(done.change || done.amountReturn)}</p>}
           {done.paymentStatus === 'unpaid' && <p>Place order · due {money(done.balance)}</p>}
-          {!usesQzTray(user) && (
-            <div className="grid gap-2 pt-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--pos-muted)]">Print invoice</p>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {invoiceTypes.map((item) => (
-                  <Button
-                    key={item.id}
-                    variant="secondary"
-                    onClick={() => {
-                      try {
-                        const win = preparePrintWindow()
-                        printInvoice(item.id, done, printCtx, win)
-                      } catch (error) {
-                        toast(error.message || 'Could not print', 'bad')
-                      }
-                    }}
-                  >
-                    {item.label}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </Modal>
     )

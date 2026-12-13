@@ -1,5 +1,6 @@
 import { mainLogoUrl } from '../components/BranchLogo'
 import { dealContents, formatDateTime, formatShortDate, formatTime, lineMeta, orderLabel, typeLabel } from './format'
+import { normalizeSalesSummary } from './salesSummary'
 
 function orderChannel(type = '') {
   const key = String(type || '').toUpperCase().replace(/[\s-]+/g, '_')
@@ -217,7 +218,7 @@ function totalsHtml(order) {
       ]
       : null,
     tax > 0 && !order.taxInclusive ? [`Tax${order.taxPercent ? ` (${order.taxPercent}%)` : ''}`, money(tax)] : null,
-    service > 0 ? ['Service', money(service)] : null,
+    service > 0 ? ['Service charges', money(service)] : null,
     delivery > 0 ? [`Delivery${order.deliveryRadiusKm ? ` (up to ${order.deliveryRadiusKm} km)` : ''}`, money(delivery)] : null,
     ['Total', money(order.amount)],
     paid ? ['Collected', money(collected)] : null,
@@ -481,6 +482,13 @@ export const INVOICE_TYPES = [
 export function preparePrintWindow(features = 'width=480,height=760') {
   const win = window.open('about:blank', '_blank', features)
   if (!win) throw new Error('Allow pop-ups to print invoices')
+  // Keep the popup alive across awaits — browsers may close a blank window.
+  try {
+    win.document.write('<!doctype html><title>Printing…</title><body style="font:14px sans-serif;padding:16px">Preparing print…</body>')
+    win.document.close()
+  } catch {
+    // Cross-window write can fail; location.href still works after await.
+  }
   return win
 }
 
@@ -577,7 +585,7 @@ function gridSection(title, rows) {
 }
 
 function buildSalesReportHtml(report) {
-  const summary = report.summary || {}
+  const summary = normalizeSalesSummary(report.summary || {})
   const expenses = report.expenses || []
   const payments = report.payments || report.byPaymentType || []
   const orderTypes = report.byOrderType || []
@@ -590,13 +598,13 @@ function buildSalesReportHtml(report) {
 
   const orderCount = Number(pickValue(summary, ['orderCount', 'totalOrders', 'orders']) || 0)
   const paidOrders = Number(pickValue(summary, ['paidOrders', 'completedOrders']) || 0)
-  const grossSales = Number(pickValue(summary, ['grossSales', 'gross']) || 0)
+  const grossSales = Number(pickValue(summary, ['grossSales', 'gross', 'subtotal']) || 0)
   const netSales = Number(pickValue(summary, ['netSales', 'net']) || 0)
-  const ttv = Number(pickValue(summary, ['totalSale', 'ttv', 'totalTransactionValue']) || 0)
+  const ttv = Number(pickValue(summary, ['ttv', 'totalSale', 'totalTransactionValue']) || 0)
   const avgPerOrder = pickValue(summary, ['avgPerOrder', 'averageOrder', 'averagePerOrder'])
   const avg = hasValue(avgPerOrder)
     ? Number(avgPerOrder)
-    : (paidOrders > 0 ? ttv / paidOrders : (orderCount > 0 ? grossSales / orderCount : 0))
+    : (paidOrders > 0 ? ttv / paidOrders : (orderCount > 0 ? ttv / orderCount : 0))
   const charges = pickValue(summary, ['charges'])
   const chargesValue = hasValue(charges)
     ? Number(charges)
@@ -617,7 +625,7 @@ function buildSalesReportHtml(report) {
 
   const salesSnapshot = gridSection('Sales', [
     ['Gross Sales', moneyOrCount(grossSales)],
-    ['Net Sales', moneyOrCount(netSales || pickValue(summary, ['netSales']))],
+    ['Net Sales', moneyOrCount(netSales)],
     ['Transactional (TTV)', moneyOrCount(ttv), true],
   ])
 
@@ -630,8 +638,8 @@ function buildSalesReportHtml(report) {
     ['Tax', moneyOrCount(pickValue(summary, ['taxAmount', 'tax']))],
     ['Discount', moneyOrCount(pickValue(summary, ['discountAmount', 'discount']))],
     ['Charges', moneyOrCount(chargesValue)],
-    ['Service', moneyOrCount(pickValue(summary, ['serviceCharge', 'service']))],
-    ['Delivery', moneyOrCount(pickValue(summary, ['deliveryCharge', 'delivery']))],
+    ['Service charges', moneyOrCount(pickValue(summary, ['serviceCharge', 'service']))],
+    ['Delivery Charges', moneyOrCount(pickValue(summary, ['deliveryCharge', 'delivery']))],
     ['Expenses', moneyOrCount(pickValue(summary, ['expenses']) ?? (expenses.length ? expenseTotal : undefined))],
   ])
 

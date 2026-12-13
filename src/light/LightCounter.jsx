@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { channelFromOrderCode } from '../api'
 import { usePos } from '../context/PosContext'
 import { OfflineBar } from '../components/OfflineToggle'
-import { kitchenAdditions, preparePrintWindow, printInvoice, printKitchenAdditions } from '../utils/printInvoice'
+import { kitchenAdditions, preparePrintWindow, printInvoice } from '../utils/printInvoice'
 import { BranchClosed, useBranchGate } from '../components/BranchHours'
 import OpenShiftCard from '../components/OpenShiftCard'
 import ModuleLoader from '../components/ui/ModuleLoader'
@@ -84,7 +84,6 @@ export default function LightCounter() {
   return (
     <div className="pos-light flex h-dvh min-h-0 flex-col">
       <TopBar
-        onBack={() => navigate('/more')}
         onHome={() => navigate('/')}
         onOrders={() => navigate('/orders')}
         onKitchen={() => navigate('/kitchen')}
@@ -149,23 +148,23 @@ export default function LightCounter() {
               branchLabel,
               restaurant: user?.restaurant || {},
               productById,
+              kitchenEnabled,
             }
             const selectedTable = tables.find((table) => table.id === cart.tableId)
             const cartLines = cart.lines.map((line) => ({ ...line }))
             const editing = Boolean(editingOrder?.id)
+            // Capture before save — edit open-order must print only newly added / changed lines.
+            const kitchenItems = editing ? kitchenAdditions(cartLines) : cartLines
+            if (editing && !kitchenItems.length) {
+              toast('No new items to send to kitchen', 'warn')
+              return
+            }
             let kitchenWin = null
-            if (kitchenEnabled) {
-              try {
-                kitchenWin = preparePrintWindow()
-              } catch (error) {
-                toast(error.message || 'Allow pop-ups to print invoices', 'bad')
-                return
-              }
-              if (editing && !kitchenAdditions(cartLines).length) {
-                kitchenWin.close()
-                toast('No new items to send to kitchen', 'warn')
-                return
-              }
+            try {
+              kitchenWin = preparePrintWindow()
+            } catch (error) {
+              toast(error.message || 'Allow pop-ups to print invoices', 'bad')
+              return
             }
             openingOrder.current = true
             try {
@@ -182,17 +181,10 @@ export default function LightCounter() {
                 waiter: order.waiter || cart.waiter,
                 notes: order.notes || cart.notes,
               }
-              if (kitchenEnabled) {
-                if (editing) {
-                  const printed = printKitchenAdditions(ticket, cartLines, printCtx, kitchenWin)
-                  if (!printed) toast('Order updated — no new kitchen items', 'warn')
-                } else {
-                  printInvoice('kitchen', {
-                    ...ticket,
-                    kitchenItems: cartLines,
-                  }, printCtx, kitchenWin)
-                }
-              }
+              printInvoice('kitchen', {
+                ...ticket,
+                kitchenItems,
+              }, printCtx, kitchenWin)
               resetTicketUi()
             } catch (error) {
               kitchenWin?.close()

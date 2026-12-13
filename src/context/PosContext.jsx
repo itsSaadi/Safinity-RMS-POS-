@@ -1246,8 +1246,8 @@ export function PosProvider({ children }) {
       discount: Number(order.discountAmount) || 0,
       discountId: order.discountId || '',
       voucherId: order.voucherId || '',
-      serviceCharge: Number(order.serviceCharge) || 0,
-      deliveryCharge: Number(order.deliveryCharge) || 0,
+      serviceCharge: Number(order.serviceCharge) > 0 ? Number(order.serviceCharge) : '',
+      deliveryCharge: Number(order.deliveryCharge) > 0 ? Number(order.deliveryCharge) : '',
       deliveryDistanceKm: order.deliveryDistanceKm ?? '',
       deliveryRadiusKm: order.deliveryRadiusKm ?? '',
       deliveryRadiusChargeId: order.deliveryRadiusChargeId || '',
@@ -1445,6 +1445,7 @@ export function PosProvider({ children }) {
         productById,
         toast,
         branchId,
+        kitchenEnabled,
       })
     }
     return mapped
@@ -1615,6 +1616,7 @@ export function PosProvider({ children }) {
             productById,
             toast,
             branchId,
+            kitchenEnabled,
           })
         }
         return mapped
@@ -1647,6 +1649,7 @@ export function PosProvider({ children }) {
         productById,
         toast,
         branchId,
+        kitchenEnabled,
       })
     }
     return mapped
@@ -1795,6 +1798,8 @@ export function PosProvider({ children }) {
         productById,
         toast,
         branchId,
+        kitchenEnabled,
+        printSlips: 'customer',
       })
       return order
     }
@@ -1828,6 +1833,8 @@ export function PosProvider({ children }) {
         productById,
         toast,
         branchId,
+        kitchenEnabled,
+        printSlips: 'customer',
       })
       return withChange
     } catch (error) {

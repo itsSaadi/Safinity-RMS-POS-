@@ -4,6 +4,7 @@ import { asList, createExpense, deleteExpense, fetchCashClosingSummary, fetchExp
 import { usePos } from '../context/PosContext'
 import { APP_TIME_ZONE, localDateOnly, localYmd, numericText, pkr, typeLabel } from '../utils/format'
 import { preparePrintWindow, printSalesReport } from '../utils/printInvoice'
+import { normalizeSalesSummary } from '../utils/salesSummary'
 import DeskHeader from '../components/layout/DeskHeader'
 import EmptyNote from '../components/EmptyNote'
 import OpenShiftCard from '../components/OpenShiftCard'
@@ -136,7 +137,7 @@ export function StatsPage() {
     return () => { stop = true }
   }, [branchId, allowed, range.from, range.to])
 
-  const summary = sales?.summary || {}
+  const summary = normalizeSalesSummary(sales?.summary || {})
   const maxDay = Math.max(1, ...(sales?.byDay || []).map((row) => Number(row.sales) || 0))
   const menuRows = tab === 'variations' ? (menu?.variations || []) : (menu?.items || [])
 
@@ -214,7 +215,7 @@ export function StatsPage() {
         logoUrl: user?.branch?.logoUrl || user?.restaurant?.logoUrl || `${window.location.origin}/main-logo.icon.png`,
         from: range.from,
         to: range.to,
-        summary,
+        summary: normalizeSalesSummary(summary),
         expenses,
         items: menu?.items || sales?.topMenuItems || [],
         payments: sales?.byPaymentType || [],

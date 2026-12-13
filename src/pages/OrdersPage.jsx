@@ -345,11 +345,6 @@ export default function OrdersPage({ source = 'today' }) {
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-1">
                           <Badge tone={order.paymentStatus}>{order.paymentStatus}</Badge>
-                          {order.isOngoing && !readOnly ? (
-                            <span className="rounded-full bg-[#fff7ed] px-2 py-0.5 text-[10px] font-bold uppercase text-[#c2410c]">
-                              {order.ongoingLabel || 'Ongoing order'}
-                            </span>
-                          ) : null}
                         </div>
                       </td>
                       <td className="px-4 py-3"><Badge tone={order.prepStatus}>{prepLabel(order.prepStatus)}</Badge></td>
@@ -433,11 +428,6 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, deskActio
         <div className="mt-1.5 flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap gap-1">
             <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${order.paymentStatus === 'paid' ? 'bg-[#16a34a] text-white' : 'bg-[#dc2626] text-white'}`}>{order.paymentStatus}</span>
-            {order.isOngoing && !readOnly ? (
-              <span className="rounded-full bg-[#fff7ed] px-2 py-0.5 text-[10px] font-bold uppercase text-[#c2410c]">
-                {order.ongoingLabel || 'Ongoing order'}
-              </span>
-            ) : null}
             {!canAct ? <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{prepLabel(order.prepStatus)}</span> : null}
             <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{typeLabel(order.type)}</span>
             {order.source ? <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{order.source}</span> : null}

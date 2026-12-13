@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation } from 'react-router-dom'
-import { ArrowLeft, Bell, ChefHat, ClipboardList, Home, LayoutGrid, LogOut, Maximize2, Minimize2, RefreshCw } from 'lucide-react'
+import { Bell, ChefHat, ClipboardList, Home, LayoutGrid, LogOut, Maximize2, Minimize2, RefreshCw } from 'lucide-react'
 import { employee, restaurant } from '../data/catalog'
 import BrandColorPicker from '../components/BrandColorPicker'
 import BranchHours from '../components/BranchHours'
@@ -10,7 +10,7 @@ import OfflineToggle from '../components/OfflineToggle'
 import { PendingBellBadge, usePendingOrders } from '../components/orders/PendingOrdersInbox'
 import { usePos } from '../context/PosContext'
 
-export default function TopBar({ onBack, onHome, onOrders, onKitchen, onMore, onBell }) {
+export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) {
   const { user, refreshDesk, refreshing, signOut, branchLabel, can, kitchenEnabled } = usePos()
   const pending = usePendingOrders()
   const location = useLocation()
@@ -81,21 +81,23 @@ export default function TopBar({ onBack, onHome, onOrders, onKitchen, onMore, on
   }
 
   return (
-    <header className="relative z-40 flex shrink-0 items-center justify-between gap-2 px-3 py-2">
-      <div className="flex items-center gap-1.5">
+    <header className="relative z-40 grid shrink-0 grid-cols-[auto_1fr_auto] items-center gap-2 px-3 py-2">
+      <div className="flex min-w-0 items-center gap-1.5">
         <BranchLogo size={36} className="rounded-xl border border-[#d9e4f5] p-0.5" />
-        <button type="button" aria-label="Back" onClick={onBack} className="grid h-9 w-9 place-items-center rounded-full border border-[var(--pos-border)] bg-white/80 text-[var(--pos-text)] active:bg-white">
-          <ArrowLeft size={16} />
-        </button>
+        <BranchHours size="dense" />
+        <BrandColorPicker />
+      </div>
+
+      <nav className="flex items-center justify-self-center gap-1 rounded-full border border-[var(--pos-border)] bg-white/70 p-1">
         <button
           type="button"
           aria-label="Home"
           aria-current={onHomePage ? 'page' : undefined}
           onClick={onHome}
-          className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold ${
+          className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold ${
             onHomePage
               ? 'bg-[var(--pos-dark)] text-white active:bg-black'
-              : 'border border-[var(--pos-border)] bg-white/80 text-[var(--pos-text)] active:bg-white'
+              : 'text-[var(--pos-text)] active:bg-white'
           }`}
         >
           <Home size={14} />
@@ -106,34 +108,33 @@ export default function TopBar({ onBack, onHome, onOrders, onKitchen, onMore, on
             type="button"
             aria-current={onOrdersPage ? 'page' : undefined}
             onClick={onOrders}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold ${
+            className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold ${
               onOrdersPage
                 ? 'bg-[var(--pos-dark)] text-white active:bg-black'
-                : 'border border-[var(--pos-border)] bg-white/80 text-[var(--pos-text)] active:bg-white'
+                : 'text-[var(--pos-text)] active:bg-white'
             }`}
           >
             <ClipboardList size={14} />
             Today Orders
           </button>
         )}
-        <BranchHours size="dense" />
-        <BrandColorPicker />
-      </div>
-      <div className="flex min-w-0 items-center justify-end gap-1.5">
+      </nav>
+
+      <div className="flex min-w-0 items-center justify-self-end gap-1.5">
         <div className="flex items-center gap-1.5 overflow-x-auto">
-        <OfflineToggle compact />
-        <button
-          type="button"
-          aria-label="Refresh menu"
-          disabled={refreshing}
-          onClick={() => refreshDesk()}
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[var(--pos-border)] bg-white/80 px-3 text-xs font-medium active:bg-white disabled:opacity-60"
-        >
-          <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
-          Refresh
-        </button>
-        {kitchenEnabled && can('kitchen:read') && <Pill icon={ChefHat} label="Kitchen" onClick={onKitchen} />}
-        <Pill icon={LayoutGrid} label="More" onClick={onMore} />
+          <OfflineToggle compact />
+          <button
+            type="button"
+            aria-label="Refresh menu"
+            disabled={refreshing}
+            onClick={() => refreshDesk()}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[var(--pos-border)] bg-white/80 px-3 text-xs font-medium active:bg-white disabled:opacity-60"
+          >
+            <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
+            Refresh
+          </button>
+          {kitchenEnabled && can('kitchen:read') && <Pill icon={ChefHat} label="Kitchen" onClick={onKitchen} />}
+          <Pill icon={LayoutGrid} label="More" onClick={onMore} />
         </div>
         <div ref={profileRef} className="relative shrink-0">
           <button
@@ -162,9 +163,11 @@ export default function TopBar({ onBack, onHome, onOrders, onKitchen, onMore, on
               <p className="mt-1 text-sm text-[#64748b]">{role} · {restaurant.counter}</p>
               <div className="mt-4 flex items-center gap-3 rounded-2xl bg-[#eef3fb] px-4 py-3 text-sm">
                 <BranchLogo size={40} className="rounded-xl" />
-                <p className="text-[#64748b]">{branchLabel || 'Safinity RMS'}</p>
-                {user?.email && <p className="mt-1 truncate text-[#64748b]">{user.email}</p>}
-                {user?.phone && <p className="mt-0.5 text-[#64748b]">{user.phone}</p>}
+                <div className="min-w-0">
+                  <p className="text-[#64748b]">{branchLabel || 'Safinity RMS'}</p>
+                  {user?.email && <p className="mt-1 truncate text-[#64748b]">{user.email}</p>}
+                  {user?.phone && <p className="mt-0.5 text-[#64748b]">{user.phone}</p>}
+                </div>
               </div>
               <BranchHours variant="card" className="mt-3" />
               <button

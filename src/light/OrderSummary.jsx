@@ -20,7 +20,7 @@ export default function OrderSummary({ totals, methodLabel, onMethod }) {
   const channel = channelFromOrderCode(cart.orderType)
   const fees = { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 }
   const deliveryLike = DELIVERY.has(channel)
-  const serviceValue = cart.serviceCharge == null || cart.serviceCharge === '' ? serviceFee : cart.serviceCharge
+  const serviceValue = cart.serviceCharge == null || cart.serviceCharge === '' ? '' : cart.serviceCharge
   const deliveryValue = cart.deliveryCharge == null || cart.deliveryCharge === ''
     ? (deliveryLike && !fees.hasTiers ? deliveryFee : '')
     : cart.deliveryCharge
@@ -43,7 +43,7 @@ export default function OrderSummary({ totals, methodLabel, onMethod }) {
       </div>
       <div className={`mt-1.5 grid gap-1.5 ${deliveryLike ? 'grid-cols-2' : 'grid-cols-1'}`}>
         <ChargeField
-          label="Service"
+          label="Service charges"
           value={serviceValue}
           onChange={(serviceCharge) => updateCart({ serviceCharge })}
         />
@@ -65,7 +65,7 @@ export default function OrderSummary({ totals, methodLabel, onMethod }) {
           <Row label={discountLabel} value={money(totals.discount)} />
           <Row label="Taxable" value={money(totals.taxable ?? Math.max(0, totals.subtotal - totals.discount))} />
           <Row label={taxLabel} value={money(totals.tax)} />
-          <Row label="Service" value={money(service)} />
+          <Row label="Service charges" value={money(service)} />
           {deliveryLike && <Row label="Delivery" value={`RS ${money(delivery)}`} />}
           <Row label="Total" value={money(totals.total)} />
         </div>
