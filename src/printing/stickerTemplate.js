@@ -9,8 +9,10 @@ function esc(value) {
 /** One 58mm × 37mm label for a single order line. */
 export function stickerLabelHtml({ shopName = '', orderNumber = '', item }) {
   const qty = Math.max(1, Number(item?.qty ?? item?.quantity) || 1)
-  const name = item?.name || 'Item'
-  const detail = [item?.variation, ...(item?.choices || [])].filter(Boolean).join(', ')
+  const base = item?.name || 'Item'
+  const variation = item?.variation || item?.variationName || ''
+  const name = variation && !String(base).includes(`(${variation})`) ? `${base} (${variation})` : base
+  const detail = (item?.choices || []).filter(Boolean).join(', ')
   return `<!doctype html>
 <html>
 <head>

@@ -54,7 +54,7 @@ export default function CustomizeModal({ product, line, onClose, onSave }) {
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-3">
             {product.variations.length > 0 && (
               <OptionBlock title="Size" hint={variationId ? 'Pick one' : 'Required'}>
-                <div className={`grid grid-cols-2 gap-2 rounded-2xl p-1.5 ${variationId ? '' : 'bg-[#fffbeb]'}`}>
+                <div className="grid grid-cols-2 gap-2 rounded-2xl p-1.5">
                   {product.variations.map((option) => (
                     <SelectCard key={option.id} active={variationId === option.id} title={option.name} price={option.price} onClick={() => setVariationId(option.id)} />
                   ))}
@@ -110,7 +110,7 @@ export default function CustomizeModal({ product, line, onClose, onSave }) {
             <div>
               <p className="text-xs uppercase tracking-[0.14em] text-muted">Item total</p>
               <p className="font-display text-2xl leading-none">{pkr(preview.unitPrice * qty)}</p>
-              {blocked && <p className="mt-1 text-xs font-semibold text-[#b45309]">Please fill all required fields</p>}
+              {blocked && <p className="mt-1 text-xs font-semibold text-[#ef4444]">Please fill all required fields</p>}
             </div>
             <button type="button" disabled={blocked} onClick={save} className="h-14 rounded-2xl bg-brand px-8 text-base font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-40">
               {line ? 'Update item' : 'Add to order'}

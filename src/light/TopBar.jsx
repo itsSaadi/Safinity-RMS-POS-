@@ -1,23 +1,27 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { AnimatePresence, motion } from 'framer-motion'
 import { Bell, ChefHat, ClipboardList, Home, LayoutGrid, LogOut, Maximize2, Minimize2, RefreshCw } from 'lucide-react'
 import { employee, restaurant } from '../data/catalog'
 import BrandColorPicker from '../components/BrandColorPicker'
 import BranchHours from '../components/BranchHours'
 import BranchLogo from '../components/BranchLogo'
 import OfflineToggle from '../components/OfflineToggle'
-import { PendingBellBadge, usePendingOrders } from '../components/orders/PendingOrdersInbox'
+import { PendingBellBadge, PendingOrdersPanel, usePendingOrders } from '../components/orders/PendingOrdersInbox'
+import ChangePasswordForm from '../components/account/ChangePasswordForm'
 import { usePos } from '../context/PosContext'
 
 export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) {
   const { user, refreshDesk, refreshing, signOut, branchLabel, can, kitchenEnabled } = usePos()
   const pending = usePendingOrders()
+  const navigate = useNavigate()
   const location = useLocation()
   const onHomePage = location.pathname === '/'
   const onOrdersPage = location.pathname === '/orders'
   const [full, setFull] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [bellOpen, setBellOpen] = useState(false)
   const [menuPos, setMenuPos] = useState(null)
   const profileRef = useRef(null)
   const menuRef = useRef(null)
@@ -30,6 +34,11 @@ export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) 
     .slice(0, 2)
     .join('')
     .toUpperCase() || 'U'
+
+  const goHome = () => (onHome ? onHome() : navigate('/'))
+  const goOrders = () => (onOrders ? onOrders() : navigate('/orders'))
+  const goKitchen = () => (onKitchen ? onKitchen() : navigate('/kitchen'))
+  const goMore = () => (onMore ? onMore() : navigate('/more'))
 
   useEffect(() => {
     const onFull = () => setFull(Boolean(document.fullscreenElement))
@@ -93,7 +102,7 @@ export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) 
           type="button"
           aria-label="Home"
           aria-current={onHomePage ? 'page' : undefined}
-          onClick={onHome}
+          onClick={goHome}
           className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold ${
             onHomePage
               ? 'bg-[var(--pos-dark)] text-white active:bg-black'
@@ -107,7 +116,7 @@ export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) 
           <button
             type="button"
             aria-current={onOrdersPage ? 'page' : undefined}
-            onClick={onOrders}
+            onClick={goOrders}
             className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold ${
               onOrdersPage
                 ? 'bg-[var(--pos-dark)] text-white active:bg-black'
@@ -121,27 +130,29 @@ export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) 
       </nav>
 
       <div className="flex min-w-0 items-center justify-self-end gap-1.5">
-        <div className="flex items-center gap-1.5 overflow-x-auto">
-          <OfflineToggle compact />
-          <button
-            type="button"
-            aria-label="Refresh menu"
-            disabled={refreshing}
-            onClick={() => refreshDesk()}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[var(--pos-border)] bg-white/80 px-3 text-xs font-medium active:bg-white disabled:opacity-60"
-          >
-            <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
-            Refresh
-          </button>
-          {kitchenEnabled && can('kitchen:read') && <Pill icon={ChefHat} label="Kitchen" onClick={onKitchen} />}
-          <Pill icon={LayoutGrid} label="More" onClick={onMore} />
-        </div>
+        <OfflineToggle compact />
+        <button
+          type="button"
+          aria-label="Refresh menu"
+          disabled={refreshing}
+          onClick={() => refreshDesk()}
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[var(--pos-border)] bg-white/80 px-3 text-xs font-medium active:bg-white disabled:opacity-60"
+        >
+          <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
+          Refresh
+        </button>
+        <Pill icon={LayoutGrid} label="More" onClick={goMore} />
+        {kitchenEnabled && can('kitchen:read') ? <Pill icon={ChefHat} label="Kitchen" onClick={goKitchen} /> : null}
+
         <div ref={profileRef} className="relative shrink-0">
           <button
             type="button"
             aria-label="Account"
             aria-expanded={profileOpen}
-            onClick={() => setProfileOpen((value) => !value)}
+            onClick={() => {
+              setBellOpen(false)
+              setProfileOpen((value) => !value)
+            }}
             className="flex h-9 items-center gap-1.5 rounded-full border border-[var(--pos-border)] bg-white/80 py-0.5 pl-0.5 pr-2.5 active:bg-white"
           >
             <span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--pos-accent,#1e293b)] text-[11px] font-bold text-white">
@@ -170,13 +181,14 @@ export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) 
                 </div>
               </div>
               <BranchHours variant="card" className="mt-3" />
+              <ChangePasswordForm />
               <button
                 type="button"
                 onClick={async () => {
                   setProfileOpen(false)
                   await signOut()
                 }}
-                className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-extrabold text-white"
+                className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-extrabold text-white"
               >
                 <LogOut size={16} />
                 Log out
@@ -188,6 +200,7 @@ export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) 
           </div>,
           document.body,
         )}
+
         <button type="button" aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={toggleFull} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[var(--pos-border)] bg-white/80 active:bg-white">
           {full ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
         </button>
@@ -195,8 +208,14 @@ export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) 
           type="button"
           aria-label="Notifications"
           onClick={() => {
-            onBell?.()
+            setProfileOpen(false)
             pending.refresh({ silent: false })
+            if (onBell) {
+              setBellOpen(false)
+              onBell()
+              return
+            }
+            setBellOpen((value) => !value)
           }}
           className="relative grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[var(--pos-border)] bg-white/80 active:bg-white"
         >
@@ -204,6 +223,25 @@ export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) 
           <PendingBellBadge />
         </button>
       </div>
+
+      <AnimatePresence>
+        {bellOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            className="absolute right-3 top-12 z-50 w-[min(92vw,380px)] overflow-hidden rounded-2xl border border-[#d9e4f5] bg-white text-[#0f172a] shadow-[0_18px_40px_-16px_rgba(30,41,59,0.28)]"
+          >
+            <p className="px-4 pb-2 pt-4 text-xs font-bold uppercase tracking-[0.16em] text-[#64748b]">Notifications</p>
+            <div className="max-h-[min(70vh,420px)] overflow-y-auto border-t border-[#e2e8f0] px-4 py-3">
+              <PendingOrdersPanel />
+            </div>
+            <button type="button" onClick={() => setBellOpen(false)} className="w-full border-t border-[#e2e8f0] py-3 text-sm font-semibold text-[#64748b]">
+              Close
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </header>
   )
 }

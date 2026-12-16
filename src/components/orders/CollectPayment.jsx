@@ -26,7 +26,6 @@ function CollectForm({ orderId }) {
   const [cashPart, setCashPart] = useState('')
   const [cardPart, setCardPart] = useState('')
   const [wallet, setWallet] = useState('')
-  const [txn, setTxn] = useState('')
   const [creditName, setCreditName] = useState(order?.customer || '')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -49,9 +48,17 @@ function CollectForm({ orderId }) {
       setError('Amount received is less than the balance')
       return
     }
-    if ((method === 'easypaisa' || method === 'jazzcash') && (!wallet.trim() || !txn.trim())) {
-      setError('Add the wallet number and transaction id')
-      return
+    if (method === 'easypaisa' || method === 'jazzcash') {
+      const selected = methods.find((item) => item.id === paymentTypeId) || methods.find((item) => item.kind === method)
+      const numbers = selected?.walletNumbers || []
+      if (!numbers.length) {
+        setError('Add wallet numbers on this payment type in admin')
+        return
+      }
+      if (!wallet.trim()) {
+        setError('Select the wallet number')
+        return
+      }
     }
     if (method === 'mixed' && cashNum + cardNum !== due) {
       setError('Cash and card must add up to the balance')
@@ -80,8 +87,8 @@ function CollectForm({ orderId }) {
         change: method === 'cash' ? change : 0,
         cashAmount: method === 'cash' ? due : method === 'mixed' ? cashNum : method === 'credit' ? Math.min(receivedNum, due) : 0,
         cardAmount: method === 'card' ? due : method === 'mixed' ? cardNum : 0,
-        txn,
-        notes: [wallet, txn].filter(Boolean).join(' · ') || undefined,
+        wallet: (method === 'easypaisa' || method === 'jazzcash') ? wallet.trim() : undefined,
+        notes: (method === 'easypaisa' || method === 'jazzcash') ? wallet.trim() || undefined : undefined,
       })
       navigate('/orders')
     } catch (err) {
@@ -117,6 +124,7 @@ function CollectForm({ orderId }) {
                 onClick={() => {
                   setMethod(item.kind)
                   setPaymentTypeId(item.id)
+                  setWallet(item.walletNumbers?.[0] || '')
                   setError('')
                 }}
                 className={`h-12 rounded-2xl text-sm font-bold ${method === item.kind ? 'bg-[#16a34a] text-white' : 'bg-soft'}`}
@@ -146,12 +154,24 @@ function CollectForm({ orderId }) {
             </div>
           )}
           {(method === 'easypaisa' || method === 'jazzcash') && (
-            <>
-              <Field label="Wallet number" value={wallet} onChange={setWallet} />
-              <Field label="Transaction id" value={txn} onChange={setTxn} />
-            </>
+            <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
+              Wallet number
+              {((methods.find((item) => item.id === paymentTypeId) || methods.find((item) => item.kind === method))?.walletNumbers || []).length ? (
+                <select
+                  value={wallet}
+                  onChange={(event) => setWallet(event.target.value)}
+                  className="mt-1 h-11 w-full rounded-2xl border border-line bg-bg px-3 text-sm font-semibold normal-case tracking-normal text-ink outline-none focus:border-orange-400"
+                >
+                  <option value="">Select number</option>
+                  {((methods.find((item) => item.id === paymentTypeId) || methods.find((item) => item.kind === method))?.walletNumbers || []).map((number) => (
+                    <option key={number} value={number}>{number}</option>
+                  ))}
+                </select>
+              ) : (
+                <p className="mt-1 text-xs font-semibold normal-case tracking-normal text-red-500">No numbers set in admin for this payment type</p>
+              )}
+            </label>
           )}
-          {method === 'card' && <Field label="Approval code" value={txn} onChange={setTxn} />}
           {method === 'credit' && <Field label="Account name" value={creditName} onChange={setCreditName} />}
           {error && <p className="text-sm font-bold text-red-500">{error}</p>}
         </div>

@@ -2,11 +2,11 @@ import { useNavigate } from 'react-router-dom'
 import { useLayout, writeLayout } from '../layoutPref'
 
 const options = [
-  {
-    id: 'classic',
-    title: 'Classic counter',
-    copy: 'The current warm layout, with the menu rail, cart, kitchen, and the rest of the desk.',
-  },
+  // {
+  //   id: 'classic',
+  //   title: 'Classic counter',
+  //   copy: 'The current warm layout, with the menu rail, cart, kitchen, and the rest of the desk.',
+  // },
   {
     id: 'light',
     title: 'Light counter',
@@ -27,7 +27,7 @@ export default function SettingsPage() {
     <div className="h-full overflow-y-auto px-4 py-5 pb-24 md:px-8">
       <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-orange-500">Counter</p>
       <h1 className="font-display text-3xl leading-none">Layout</h1>
-      <p className="mt-2 max-w-xl text-sm text-muted">Pick how the order screen looks. Switching does not change tickets, the menu, or payments. You are using the {layout === 'light' ? 'light counter' : 'classic counter'}.</p>
+      {/* <p className="mt-2 max-w-xl text-sm text-muted">Pick how the order screen looks. Switching does not change tickets, the menu, or payments. You are using the {layout === 'light' ? 'light counter' : 'classic counter'}.</p> */}
       <div className="mt-6 grid gap-4 md:grid-cols-2">
         {options.map((option) => {
           const selected = layout === option.id

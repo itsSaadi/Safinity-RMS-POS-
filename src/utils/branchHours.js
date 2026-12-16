@@ -55,6 +55,24 @@ export function readBranchGate(branch, now = new Date()) {
   }
 }
 
+/**
+ * POS "Today" board is live only while the branch accepts orders.
+ * After close / closed weekday → empty Today; unpaid live in Order History.
+ */
+export function isTodayBoardOpen(branch, now = new Date()) {
+  if (!branch || typeof branch !== 'object') return true
+  if (branch.acceptingOrders === false) return false
+  const day = branch.businessDay
+  if (day && typeof day === 'object') {
+    if (day.acceptingOrders === false) return false
+    if (day.isAfterClose === true) return false
+    if (day.isClosed === true) return false
+  }
+  const gate = readBranchGate(branch, now)
+  if (gate.known) return !gate.closed
+  return true
+}
+
 export function closedCartMessage(gate) {
   if (!gate?.opensAt) return 'Branch is closed.'
   const when = gate.opensWhen ? `${gate.opensWhen.toLowerCase()} at ` : ''

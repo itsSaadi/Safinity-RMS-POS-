@@ -1,4 +1,3 @@
-import { branchUsesKitchen } from '../api'
 import { formatTime, orderLabel, typeLabel } from '../utils/format'
 import { preparePrintWindow, printInvoice } from '../utils/printInvoice'
 import { planKotJobs } from './kotPlan'
@@ -133,10 +132,8 @@ async function printWithQz(order, settings, ctx) {
     notes.push('No customer receipt printer')
   }
 
-  const kitchenOn = ctx.kitchenEnabled != null
-    ? Boolean(ctx.kitchenEnabled)
-    : branchUsesKitchen(ctx.user?.branch)
-  const wantKitchen = ctx.printSlips !== 'customer' && kitchenOn
+  // Kitchen slip prints on place/complete even when the kitchen board is off.
+  const wantKitchen = ctx.printSlips !== 'customer'
   if (wantKitchen) {
     const plan = planKotJobs(order, device, settings)
     for (const skipped of plan.skipped) notes.push(skipped.reason)
@@ -184,7 +181,6 @@ async function printWithQz(order, settings, ctx) {
     const reason = [...notes, ...failed.map((row) => `${row.printer}: ${row.message}`)].join('. ')
     throw new Error(reason)
   }
-  ctx.toast?.('Printed')
 }
 
 export function printPlacedOrder(order, ctx = {}) {
@@ -192,9 +188,6 @@ export function printPlacedOrder(order, ctx = {}) {
   const kitchenTarget = consumeArmedKitchenWindow()
   const detailed = withCategories(order, ctx.productById)
   const settings = settingsFromUser(ctx.user)
-  const kitchenOn = ctx.kitchenEnabled != null
-    ? Boolean(ctx.kitchenEnabled)
-    : branchUsesKitchen(ctx.user?.branch)
   const printSlips = ctx.printSlips === 'customer' ? 'customer' : 'both'
   const run = (async () => {
     if (!settings.useQzTray) {
@@ -203,17 +196,24 @@ export function printPlacedOrder(order, ctx = {}) {
       } else {
         customerTarget?.close()
       }
-      if (printSlips === 'both' && kitchenOn) {
-        printInvoice('kitchen', detailed, ctx, kitchenTarget || undefined)
+      if (printSlips === 'both') {
+        // Stagger KOT so it does not fight the customer print dialog / leave a stuck prep tab.
+        window.setTimeout(() => {
+          try {
+            printInvoice('kitchen', detailed, ctx, kitchenTarget || undefined)
+          } catch (error) {
+            try { kitchenTarget?.close() } catch { /* ignore */ }
+            console.warn('[print] kitchen', error)
+          }
+        }, 450)
       } else {
         kitchenTarget?.close()
       }
-      ctx.toast?.('Printed')
       return
     }
     customerTarget?.close()
     kitchenTarget?.close()
-    await printWithQz(detailed, settings, { ...ctx, printSlips, kitchenEnabled: kitchenOn })
+    await printWithQz(detailed, settings, { ...ctx, printSlips })
   })()
   return run.catch((error) => {
     console.warn('[print]', error)

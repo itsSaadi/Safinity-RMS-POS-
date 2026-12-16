@@ -6,7 +6,7 @@ import { channelFromOrderCode } from '../api'
 import { PendingOrdersPanel, usePendingOrders } from '../components/orders/PendingOrdersInbox'
 import { resolveTaxPercent, summarize, usePos } from '../context/PosContext'
 import { choiceGroupError, choiceHint, choiceIds, groupLimits, hydrateChoiceMap, lineGroups, requiredFieldsOpen, stateKey, toggleGroupChoice } from '../utils/choices'
-import { cashSuggestions, formatTime, itemsLabel, lineMeta, numericText, orderLabel, prepLabel, sameDay } from '../utils/format'
+import { cashSuggestions, formatTime, itemsLabel, lineMeta, lineName, numericText, orderLabel, prepLabel, sameDay } from '../utils/format'
 import { INVOICE_TYPES, kitchenAdditions, preparePrintWindow, printInvoice } from '../utils/printInvoice'
 import { armPlacePrintWindows, consumeArmedKitchenWindow, consumeArmedPrintWindow } from '../printing/printOrder'
 import EmptyNote from '../components/EmptyNote'
@@ -727,9 +727,9 @@ function ItemDialog({ editor, close, onAdd, onUpdate }) {
           <div>
             <p className="mb-2 flex items-center gap-2 text-xs font-medium text-[#64748b]">
               Size
-              {!variationId && <span className="font-semibold text-[#b45309]">Required</span>}
+              {!variationId && <span className="font-semibold text-[#ef4444]">Required</span>}
             </p>
-            <div className={`flex flex-wrap gap-2 rounded-xl p-1.5 ${variationId ? '' : 'bg-[#fffbeb]'}`}>
+            <div className="flex flex-wrap gap-2 rounded-xl p-1.5">
               {product.variations.map((option) => (
                 <Chip key={option.id} active={variationId === option.id} onClick={() => setVariationId(option.id)}>
                   {option.name}
@@ -798,7 +798,8 @@ function OrderCalc({ totals, lines = [], compact = false }) {
           {lines.map((line, index) => (
             <div key={line.id || `${line.productId || 'line'}-${index}`} className="flex justify-between gap-3">
               <div className="min-w-0">
-                <p>{line.qty} × {line.name}{lineMeta(line) ? ` · ${lineMeta(line)}` : ''}</p>
+                <p>{line.qty} × {lineName(line)}</p>
+                {lineMeta(line) ? <p className="text-xs text-[var(--pos-muted)]">{lineMeta(line)}</p> : null}
                 <DealLines source={line} className="space-y-0.5 text-xs text-[var(--pos-muted)]" />
               </div>
               <span className="font-semibold tabular-nums">{money(line.unitPrice * line.qty)}</span>
@@ -856,10 +857,8 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
   const [cashPart, setCashPart] = useState('')
   const [cardPart, setCardPart] = useState('')
   const [wallet, setWallet] = useState('')
-  const [txn, setTxn] = useState('')
   const [creditName, setCreditName] = useState(cart.customer)
   const [error, setError] = useState('')
-  const [done, setDone] = useState(null)
   const receivedNum = Number(received) || 0
   const cashNum = Number(cashPart) || 0
   const cardNum = Number(cardPart) || 0
@@ -876,6 +875,7 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
     setPaymentTypeId(item.id)
     setPayMethod(kind)
     updateCart({ paymentTypeId: item.id })
+    setWallet(item.walletNumbers?.[0] || '')
     setError('')
   }
 
@@ -904,9 +904,16 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
       setError('Amount received is less than the total')
       return
     }
-    if ((method === 'easypaisa' || method === 'jazzcash') && (!wallet.trim() || !txn.trim())) {
-      setError('Add the wallet number and transaction id')
-      return
+    if (method === 'easypaisa' || method === 'jazzcash') {
+      const numbers = selectedPayment?.walletNumbers || []
+      if (!numbers.length) {
+        setError('Add wallet numbers on this payment type in admin')
+        return
+      }
+      if (!wallet.trim()) {
+        setError('Select the wallet number')
+        return
+      }
     }
     if (method === 'mixed' && cashNum + cardNum !== totals.total) {
       setError('Cash and card must add up to the total')
@@ -931,6 +938,7 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
       cashAmount: method === 'cash' ? totals.total : method === 'mixed' ? cashNum : method === 'credit' ? Math.min(receivedNum, totals.total) : 0,
       cardAmount: method === 'card' ? totals.total : method === 'mixed' ? cardNum : 0,
       balance: method === 'later' ? totals.total : method === 'credit' ? Math.max(0, totals.total - receivedNum) : 0,
+      wallet: (method === 'easypaisa' || method === 'jazzcash') ? wallet.trim() : undefined,
     }
     const wasEditing = editing
     const printCtx = {
@@ -943,7 +951,7 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
     let invoiceWindow = null
     let kitchenWindow = null
     try {
-      const armed = armPlacePrintWindows(user, { kitchen: kitchenEnabled })
+      const armed = armPlacePrintWindows(user, { kitchen: true })
       invoiceWindow = armed.customer
       kitchenWindow = armed.kitchen
     } catch (error) {
@@ -952,27 +960,17 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
     }
     setBusy(true)
     try {
-      const order = await placeOrder({ ...payment, wallet, txn })
+      const order = await placeOrder(payment)
       if (order?.offline) {
         const ticket = { ...order, change, amountReturn: change, received: payment.received }
         const win = consumeArmedPrintWindow() || invoiceWindow
         const kot = consumeArmedKitchenWindow() || kitchenWindow
         if (win) printInvoice('customer', ticket, printCtx, win)
-        if (kitchenEnabled && kot) printInvoice('kitchen', ticket, printCtx, kot)
-        else kot?.close()
+        if (kot) printInvoice('kitchen', ticket, printCtx, kot)
       }
       setPayMethod('cash')
-      if (wasEditing) {
-        close()
-        navigate('/orders')
-        return
-      }
-      setDone({
-        ...order,
-        change,
-        amountReturn: Number(order?.amountReturn) || change,
-        received: Number(order?.received) || payment.received,
-      })
+      close()
+      if (wasEditing) navigate('/orders')
     } catch (err) {
       consumeArmedPrintWindow()
       consumeArmedKitchenWindow()
@@ -999,24 +997,6 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
               </Button>
             ))}
           </div>
-        </div>
-      </Modal>
-    )
-  }
-
-  if (done) {
-    return (
-      <Modal
-        title="Ticket sent"
-        onClose={close}
-        footer={<Button variant="primary" onClick={close}>New order</Button>}
-      >
-        <div className="space-y-3 text-sm">
-          <p className="font-semibold">{orderLabel(done)} {kitchenEnabled ? 'is on the kitchen pass' : 'is ready'}</p>
-          <p>Total {money(done.amount)}</p>
-          <p className="capitalize">Method {done.paymentMethod}</p>
-          {(done.change > 0 || done.amountReturn > 0) && <p>Change {money(done.change || done.amountReturn)}</p>}
-          {done.paymentStatus === 'unpaid' && <p>Place order · due {money(done.balance)}</p>}
         </div>
       </Modal>
     )
@@ -1074,12 +1054,24 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
             </div>
           )}
           {(method === 'easypaisa' || method === 'jazzcash') && (
-            <>
-              <Field compact label="Wallet number" value={wallet} onChange={setWallet} />
-              <Field compact label="Transaction id" value={txn} onChange={setTxn} />
-            </>
+            <label className="block text-[11px] font-semibold text-[var(--pos-muted)]">
+              Wallet number
+              {(selectedPayment?.walletNumbers || []).length ? (
+                <select
+                  value={wallet}
+                  onChange={(event) => setWallet(event.target.value)}
+                  className="mt-0.5 h-9 w-full rounded-lg border border-[var(--pos-border)] bg-white px-2 text-xs font-semibold text-[var(--pos-text)] outline-none"
+                >
+                  <option value="">Select number</option>
+                  {selectedPayment.walletNumbers.map((number) => (
+                    <option key={number} value={number}>{number}</option>
+                  ))}
+                </select>
+              ) : (
+                <p className="mt-1 text-[11px] font-semibold text-[var(--pos-danger)]">No numbers set in admin for this payment type</p>
+              )}
+            </label>
           )}
-          {method === 'card' && <Field compact label="Approval code" value={txn} onChange={setTxn} />}
           {method === 'credit' && <Field compact label="Account name" value={creditName} onChange={setCreditName} />}
           {error && <p className="text-xs font-semibold text-[var(--pos-danger)]">{error}</p>}
         </div>
@@ -1199,7 +1191,8 @@ function PrintDialog({ close }) {
               {cart.lines.map((line) => (
                 <div key={line.id} className="flex justify-between gap-3">
                   <div className="min-w-0">
-                    <p>{line.qty} × {line.name}</p>
+                    <p>{line.qty} × {lineName(line)}</p>
+                    {lineMeta(line) ? <p className="text-xs text-[var(--pos-muted)]">{lineMeta(line)}</p> : null}
                     <DealLines source={line} className="space-y-0.5 text-xs text-[var(--pos-muted)]" />
                     {line.instructions ? <p className="text-[11px] text-[var(--pos-muted)]">Note: {line.instructions}</p> : null}
                   </div>
@@ -1227,7 +1220,7 @@ function TicketList({ close, mode }) {
   const navigate = useNavigate()
   const rows = useMemo(() => {
     if (mode === 'history') return history
-    // Today board: unpaid stay after day close; no calendar-date filter.
+    // Today board: current open shift only (empty after branch close).
     const open = orders.filter((order) => !isClosedOnToday(order))
     if (!offline) return open
     const seen = new Set(open.map((order) => order.id))

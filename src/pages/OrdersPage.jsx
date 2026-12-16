@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ChevronDown, CreditCard, LayoutGrid, Pencil, Rows3, Search } from 'lucide-react'
+import { Bike, ChevronDown, CreditCard, LayoutGrid, Pencil, Rows3, Search, ShoppingBag, UtensilsCrossed } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { channelFromOrderCode, fetchOrdersInRange, isBranchManager, isClosedOnToday, isPackedOrder, mapOrder } from '../api'
+import { channelFromOrderCode, fetchOrdersInRange, isBranchManager, isClosedOnToday, isManagerLevel, isPackedOrder, mapOrder } from '../api'
 import { usePos } from '../context/PosContext'
-import { formatTime, itemsLabel, localDayEnd, localDayStart, localYmd, orderLabel, pkr, prepLabel, sameDay, typeLabel } from '../utils/format'
+import { formatDateTime, formatTime, itemsLabel, lineMeta, lineName, localDayEnd, localDayStart, localYmd, orderLabel, pkr, prepLabel, sameDay, typeLabel } from '../utils/format'
 import Badge from '../components/ui/Badge'
 import DealLines from '../components/ui/DealLines'
 import EmptyNote from '../components/EmptyNote'
@@ -12,9 +12,14 @@ import OrderDrawer from '../components/orders/OrderDrawer'
 import PrintInvoiceMenu from '../components/orders/PrintInvoiceMenu'
 import ModuleLoader from '../components/ui/ModuleLoader'
 
-const payments = ['all', 'paid', 'unpaid', 'partial']
-const todayPreps = ['all', 'received', 'preparing', 'dispatched', 'cancelled']
-const historyPreps = ['all', 'received', 'preparing', 'dispatched', 'cancelled']
+const orderTypeIcons = {
+  'dine-in': UtensilsCrossed,
+  takeaway: ShoppingBag,
+  delivery: Bike,
+  foodpanda: ShoppingBag,
+  bite: Bike,
+}
+
 const statusOptions = [
   { id: 'received', label: 'Received' },
   { id: 'preparing', label: 'Preparing' },
@@ -101,17 +106,14 @@ export default function OrdersPage({ source = 'today' }) {
   const navigate = useNavigate()
   const readOnly = source === 'history'
   const deskActions = readOnly && isBranchManager(user)
-  const preps = kitchenEnabled
-    ? (readOnly ? historyPreps : todayPreps)
-    : ['all', 'dispatched', 'cancelled']
+  // History pay is manager-level only — cashiers keep pay on Today / checkout, not History.
+  const historyPay = readOnly && isManagerLevel(user)
   const flowOptions = kitchenEnabled
     ? statusOptions
     : statusOptions.filter((item) => item.id === 'dispatched')
   const [mode, setMode] = useState('cards')
   const [query, setQuery] = useState('')
   const [type, setType] = useState('all')
-  const [payment, setPayment] = useState('all')
-  const [prep, setPrep] = useState('all')
   const today = localYmd()
   const [from, setFrom] = useState(() => (source === 'history' ? today : ''))
   const [to, setTo] = useState(() => (source === 'history' ? today : ''))
@@ -125,6 +127,7 @@ export default function OrdersPage({ source = 'today' }) {
       const fresh = new Map(history.map((order) => [order.id, order]))
       return sourceRows.map((order) => fresh.get(order.id) || order)
     }
+    // Today = current open shift only (context already clears after close).
     const open = orders.filter((order) => !isClosedOnToday(order))
     if (!offline) return open
     const seen = new Set(open.map((order) => order.id))
@@ -179,9 +182,6 @@ export default function OrdersPage({ source = 'today' }) {
       const text = `${orderLabel(order)} ${order.customer} ${order.waiter} ${order.table} ${order.phone} ${itemText}`.toLowerCase()
       if (q && !text.includes(q)) return false
       if (type !== 'all' && order.type !== type && channelFromOrderCode(order.type) !== channelFromOrderCode(type)) return false
-      if (payment !== 'all' && order.paymentStatus !== payment) return false
-      if (prep !== 'all' && flowStatus(order.prepStatus) !== prep) return false
-      // Today keeps unpaid carry-over after day close — do not hide by calendar date.
       if (readOnly) {
         const start = localDayStart(from || to || today)
         const end = localDayEnd(to || from || today)
@@ -190,7 +190,7 @@ export default function OrdersPage({ source = 'today' }) {
       }
       return true
     })
-  }, [pool, query, type, payment, prep, from, to, readOnly, today])
+  }, [pool, query, type, from, to, readOnly, today])
 
   const setStatus = (order, next) => {
     if ((readOnly && !deskActions) || !next || flowStatus(next) === flowStatus(order.prepStatus)) return
@@ -198,7 +198,7 @@ export default function OrdersPage({ source = 'today' }) {
   }
 
   const pay = (order) => {
-    if (readOnly && !deskActions) return
+    if (readOnly && !historyPay) return
     startCollect(order.id, order)
     navigate('/')
   }
@@ -257,34 +257,6 @@ export default function OrdersPage({ source = 'today' }) {
             </FilterChip>
           ))}
         </div>
-        {readOnly && (
-          <>
-            <FilterRule />
-            <div className="flex h-7 items-center gap-1">
-              {payments.map((item) => (
-                <FilterChip
-                  key={item}
-                  active={payment === item}
-                  onClick={() => setPayment(payment === item && item !== 'all' ? 'all' : item)}
-                >
-                  {item === 'all' ? 'All' : item}
-                </FilterChip>
-              ))}
-            </div>
-            <FilterRule />
-            <div className="flex h-7 items-center gap-1">
-              {preps.map((item) => (
-                <FilterChip
-                  key={item}
-                  active={prep === item}
-                  onClick={() => setPrep(prep === item && item !== 'all' ? 'all' : item)}
-                >
-                  {item === 'all' ? 'All' : prepLabel(item)}
-                </FilterChip>
-              ))}
-            </div>
-          </>
-        )}
       </div>
 
       <div className="mt-4 min-h-0 flex-1 overflow-y-auto pb-20">
@@ -302,6 +274,7 @@ export default function OrdersPage({ source = 'today' }) {
                   order={order}
                   readOnly={readOnly}
                   deskActions={deskActions}
+                  allowPay={historyPay}
                   kitchenEnabled={kitchenEnabled}
                   canEdit={!readOnly && canEditOrder(order)}
                   onOpen={() => setActive(order)}
@@ -325,7 +298,9 @@ export default function OrdersPage({ source = 'today' }) {
               <tbody>
                 {filtered.map((order) => {
                   const canAct = !readOnly || deskActions
-                  const canPay = canAct && order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled'
+                  const canPay = (!readOnly || historyPay || deskActions)
+                    && order.paymentStatus !== 'paid'
+                    && order.prepStatus !== 'cancelled'
                   const showEdit = !readOnly && canEditOrder(order)
                   const unpaid = !readOnly && order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled'
                   return (
@@ -349,34 +324,30 @@ export default function OrdersPage({ source = 'today' }) {
                       </td>
                       <td className="px-4 py-3"><Badge tone={order.prepStatus}>{prepLabel(order.prepStatus)}</Badge></td>
                       <td className="px-4 py-3">
-                        {!canAct ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {canAct && kitchenEnabled && order.prepStatus !== 'cancelled' && (
+                            <select
+                              value={flowStatus(order.prepStatus)}
+                              onChange={(event) => setStatus(order, event.target.value)}
+                              className={`h-9 rounded-xl border px-2 text-xs font-bold ${toneFor(order.prepStatus).select}`}
+                            >
+                              {flowOptions.map((item) => (
+                                <option key={item.id} value={item.id}>{item.label}</option>
+                              ))}
+                            </select>
+                          )}
+                          {canPay && (
+                            <button type="button" aria-label="Take payment" onClick={() => pay(order)} className="grid h-9 w-9 place-items-center rounded-xl bg-[#dcfce7] text-[#166534]">
+                              <CreditCard size={14} />
+                            </button>
+                          )}
                           <PrintInvoiceMenu order={order} buttonClassName="grid h-9 w-9 place-items-center rounded-xl bg-[#e0f2fe] text-[#0369a1]" />
-                        ) : (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {kitchenEnabled && order.prepStatus !== 'cancelled' && (
-                              <select
-                                value={flowStatus(order.prepStatus)}
-                                onChange={(event) => setStatus(order, event.target.value)}
-                                className={`h-9 rounded-xl border px-2 text-xs font-bold ${toneFor(order.prepStatus).select}`}
-                              >
-                                {flowOptions.map((item) => (
-                                  <option key={item.id} value={item.id}>{item.label}</option>
-                                ))}
-                              </select>
-                            )}
-                            {canPay && (
-                              <button type="button" aria-label="Take payment" onClick={() => pay(order)} className="grid h-9 w-9 place-items-center rounded-xl bg-[#dcfce7] text-[#166534]">
-                                <CreditCard size={14} />
-                              </button>
-                            )}
-                            <PrintInvoiceMenu order={order} buttonClassName="grid h-9 w-9 place-items-center rounded-xl bg-[#e0f2fe] text-[#0369a1]" />
-                            {showEdit && (
-                              <button type="button" aria-label="Edit order" onClick={() => edit(order)} className="grid h-9 w-9 place-items-center rounded-xl bg-[#fff4d6] text-[#b45309]">
-                                <Pencil size={14} />
-                              </button>
-                            )}
-                          </div>
-                        )}
+                          {showEdit && (
+                            <button type="button" aria-label="Edit order" onClick={() => edit(order)} className="grid h-9 w-9 place-items-center rounded-xl bg-[#fff4d6] text-[#b45309]">
+                              <Pencil size={14} />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   )
@@ -392,6 +363,7 @@ export default function OrdersPage({ source = 'today' }) {
             order={pool.find((item) => item.id === active.id) || active}
             readOnly={readOnly}
             deskActions={deskActions}
+            allowPay={historyPay}
             kitchenEnabled={kitchenEnabled}
             onStatus={(next) => setStatus(pool.find((item) => item.id === active.id) || active, next)}
             onClose={() => setActive(null)}
@@ -402,10 +374,12 @@ export default function OrdersPage({ source = 'today' }) {
   )
 }
 
-function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, deskActions, canEdit, kitchenEnabled = true }) {
+function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, deskActions, allowPay = false, canEdit, kitchenEnabled = true }) {
   const { productById } = usePos()
   const canAct = !readOnly || deskActions
-  const canPay = canAct && order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled'
+  const canPay = (!readOnly || allowPay || deskActions)
+    && order.paymentStatus !== 'paid'
+    && order.prepStatus !== 'cancelled'
   const unpaid = order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled'
   const items = order.items || []
   const tone = toneFor(order.prepStatus)
@@ -418,19 +392,30 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, deskActio
       layout
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      className={`flex h-[200px] flex-col overflow-hidden rounded-2xl text-left shadow-card ${!readOnly && unpaid ? 'bg-[#fff5f5] ring-1 ring-[#fecaca]' : 'bg-surface'}`}
+      className={`flex h-[216px] flex-col overflow-hidden rounded-2xl text-left shadow-card ${!readOnly && unpaid ? 'bg-[#fff5f5] ring-1 ring-[#fecaca]' : 'bg-surface'}`}
     >
       <button type="button" onClick={onOpen} className={`w-full shrink-0 px-3 py-2 text-left ${headerClass}`}>
         <div className="flex items-center justify-between gap-3">
           <p className="min-w-0 truncate text-sm font-extrabold leading-none">{orderLabel(order)}</p>
-          <p className="shrink-0 text-sm font-extrabold leading-none">{pkr(order.amount)}</p>
+          <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border p-0.5 ${unpaid ? 'border-[#fecaca] bg-white/50' : 'border-white/50 bg-white/40'}`}>
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase leading-none ${order.paymentStatus === 'paid' ? 'bg-[#16a34a] text-white' : 'bg-[#dc2626] text-white'}`}>
+              {order.paymentStatus}
+            </span>
+            <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold leading-none tabular-nums ${unpaid ? 'bg-[#fee2e2] text-[#991b1b]' : 'bg-white/80 text-ink'}`}>
+              {pkr(order.amount)}
+            </span>
+          </span>
         </div>
         <div className="mt-1.5 flex items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap gap-1">
-            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${order.paymentStatus === 'paid' ? 'bg-[#16a34a] text-white' : 'bg-[#dc2626] text-white'}`}>{order.paymentStatus}</span>
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
+            {order.source ? (
+              <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{order.source}</span>
+            ) : null}
+            <OrderTypeChip type={order.type} />
+            {order.isEdited ? (
+              <span className="rounded-full bg-[#0f172a] px-2 py-0.5 text-[10px] font-bold uppercase text-white">Running Order</span>
+            ) : null}
             {!canAct ? <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{prepLabel(order.prepStatus)}</span> : null}
-            <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{typeLabel(order.type)}</span>
-            {order.source ? <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{order.source}</span> : null}
           </div>
           {(order.table || order.waiter) && (
             <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-extrabold leading-none">
@@ -444,6 +429,9 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, deskActio
             </span>
           )}
         </div>
+        {order.customer ? (
+          <p className="mt-1 truncate text-[11px] font-semibold leading-none opacity-80">{order.customer}</p>
+        ) : null}
       </button>
 
       <div
@@ -453,10 +441,8 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, deskActio
         <ul className="list-disc space-y-1.5 pl-4 marker:text-stone-400">
           {items.map((item) => (
             <li key={item.id} className="text-xs font-semibold text-ink">
-              <p>
-                {item.qty} × {item.name}
-                {lineMetaShort(item) ? <span className="font-medium text-muted"> · {lineMetaShort(item)}</span> : null}
-              </p>
+              <p>{item.qty} × {lineName(item)}</p>
+              {lineMeta(item) ? <p className="font-medium text-muted">{lineMeta(item)}</p> : null}
               <DealLines source={productById(item.productId) || item} className="mt-0.5 list-disc space-y-0.5 pl-4 text-[11px] font-medium text-muted marker:text-stone-300" />
             </li>
           ))}
@@ -464,18 +450,15 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, deskActio
         </ul>
       </div>
       <p className="shrink-0 truncate px-3 pb-2 text-[11px] text-muted">
-        {formatTime(order.createdAt)}{order.externalRef ? ` · ${order.externalRef}` : ''}
+        {formatDateTime(order.createdAt)}
+        {order.externalRef ? ` · ${order.externalRef}` : ''}
         {(order.offline || order.pendingSync) ? ' · waiting to send' : ''}
         {order.syncError ? ` · ${order.syncError}` : ''}
       </p>
 
-      {!canAct ? (
-        <div className="flex items-center justify-end border-t border-[#e8eef6] bg-white px-2 py-1.5">
-          <PrintInvoiceMenu order={order} buttonClassName="grid h-8 w-8 place-items-center rounded-full border border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1]" />
-        </div>
-      ) : order.prepStatus !== 'cancelled' && (
+      {(canAct || canPay) && order.prepStatus !== 'cancelled' ? (
         <div className="flex items-center justify-between gap-2 border-t border-[#e8eef6] bg-white px-2 py-1.5">
-          {kitchenEnabled ? (
+          {canAct && kitchenEnabled ? (
             <label className="relative inline-flex min-w-0 flex-1">
               <span className={`pointer-events-none absolute left-2.5 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full ${tone.dot}`} />
               <select
@@ -509,8 +492,23 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, deskActio
             )}
           </div>
         </div>
+      ) : (
+        <div className="flex items-center justify-end border-t border-[#e8eef6] bg-white px-2 py-1.5">
+          <PrintInvoiceMenu order={order} buttonClassName="grid h-8 w-8 place-items-center rounded-full border border-[#bae6fd] bg-[#f0f9ff] text-[#0369a1]" />
+        </div>
       )}
     </motion.article>
+  )
+}
+
+function OrderTypeChip({ type }) {
+  const channel = channelFromOrderCode(type)
+  const Icon = orderTypeIcons[channel] || UtensilsCrossed
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">
+      <Icon size={11} className="shrink-0" aria-hidden="true" />
+      {typeLabel(type)}
+    </span>
   )
 }
 
@@ -523,6 +521,3 @@ function TableMark() {
   )
 }
 
-function lineMetaShort(item) {
-  return [item.variation, ...(item.choices || [])].filter(Boolean).join(', ')
-}

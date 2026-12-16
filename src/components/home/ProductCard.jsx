@@ -13,7 +13,7 @@ export default function ProductCard({ product, onOpen }) {
       className="group flex flex-col overflow-hidden rounded-2xl bg-surface shadow-card"
     >
       <button type="button" onClick={() => product.available && onOpen(product)} className="relative block text-left" disabled={!product.available}>
-        <FoodImage src={product.image} alt={product.name} className="aspect-[5/3] transition duration-500 group-hover:scale-[1.03]" />
+        <FoodImage src={product.image} alt={product.name} className="aspect-[4/3] transition duration-500 group-hover:scale-[1.03]" />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent" />
         <span className={`absolute left-2 top-2 rounded-full px-2 py-0.5 text-[10px] font-bold ${product.available ? 'bg-white/90 text-good' : 'bg-ink/80 text-white'}`}>
           {product.available ? 'Available' : 'Sold out'}

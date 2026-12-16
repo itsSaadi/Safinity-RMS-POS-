@@ -24,6 +24,23 @@ export function isBranchManager(user) {
   return String(user?.baseRoleKey || '').toUpperCase() === 'BRANCH_MANAGER'
 }
 
+/** Managers / admins — e.g. History pay. Cashiers and order-takers are excluded. */
+export function isManagerLevel(user) {
+  if (!user) return false
+  const role = String(user.role || '').toUpperCase()
+  if (role === 'SUPER_ADMIN' || role === 'RESTAURANT_ADMIN') return true
+  const key = String(user.baseRoleKey || '').toUpperCase()
+  if (key === 'CASHIER' || key === 'TAB_ORDER_TAKER' || key === 'WAITER' || key === 'RIDER') return false
+  if (key === 'BRANCH_MANAGER' || key.includes('MANAGER') || key.includes('ADMIN')) return true
+  const name = String(user.roleName || user.role_name || user.baseRoleName || '')
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .toLowerCase()
+  if (!name) return false
+  if (name.includes('cashier') || name.includes('order taker') || name === 'waiter') return false
+  return /\bmanager\b|\badmin\b/.test(name)
+}
+
 /** Counter staff. Restaurant admins and super admins keep full date filters. */
 export function isCashier(user) {
   if (!user) return false
@@ -205,8 +222,24 @@ function offlineError(message = 'Server is not reachable') {
 }
 
 function unwrap(json) {
-  if (json && typeof json === 'object' && 'data' in json) return json.data
+  if (json && typeof json === 'object' && 'data' in json) {
+    const data = json.data
+    // Keep list meta (e.g. businessDay on GET /orders) without breaking array callers.
+    if (data != null && typeof data === 'object' && json.meta != null) {
+      try {
+        Object.defineProperty(data, 'meta', { value: json.meta, enumerable: false, configurable: true })
+      } catch {
+        data.meta = json.meta
+      }
+    }
+    return data
+  }
   return json
+}
+
+export function responseMeta(payload) {
+  if (!payload || typeof payload !== 'object') return null
+  return payload.meta || null
 }
 
 function errorMessage(json, fallback) {
@@ -260,6 +293,22 @@ export async function refreshSession() {
     })()
   }
   return refreshPromise
+}
+
+export async function changePassword({ currentPassword, newPassword }) {
+  if (!accessToken && getRefreshToken()) await refreshSession()
+  if (!accessToken) throw Object.assign(new Error('Session expired'), { status: 401 })
+  const response = await fetch(`${API}/auth/change-password`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ currentPassword, newPassword }),
+  })
+  const data = await parse(response)
+  clearSession()
+  return data
 }
 
 export async function logout() {
@@ -594,7 +643,8 @@ export function isPackedOrder(order) {
 
 /**
  * Today's board drops cancelled + completed (paid and dispatched).
- * Unpaid tickets stay — including carry-over after the branch day ends.
+ * Unpaid from a prior shift do not carry over — after close Today is empty
+ * and those tickets are paid from Order History (from/to).
  */
 export function isClosedOnToday(order) {
   if (!order) return true
@@ -691,15 +741,16 @@ export function mapOrder(row, extras = {}) {
     : (isOngoing ? 'Ongoing order' : null)
   const address = row.deliveryAddress || {}
   const noteLines = String(row.notes || '').split('\n')
-  const guestLine = noteLines.find((line) => /^Guest:\s+\S/.test(line))
-  const guestName = guestLine ? guestLine.replace(/^Guest:\s+/, '').trim() : ''
+  const guestLine = noteLines.find((line) => /^Guest:\s+\S/i.test(line))
+  const guestName = guestLine ? guestLine.replace(/^Guest:\s+/i, '').trim() : ''
+  const nestedCustomer = row.customer && typeof row.customer === 'object' ? row.customer : null
   return {
     id,
     orderNumber: row.orderNumber || '',
     createdAt: row.createdAt ? new Date(row.createdAt).getTime() : Date.now(),
-    customer: extras.customer || row.customerName || guestName || '',
-    customerId: row.customerId ? String(row.customerId) : '',
-    phone: address.phone || extras.phone || '',
+    customer: extras.customer || row.customerName || nestedCustomer?.name || nestedCustomer?.fullName || guestName || '',
+    customerId: row.customerId ? String(row.customerId) : (nestedCustomer?.id ? String(nestedCustomer.id) : ''),
+    phone: address.phone || extras.phone || nestedCustomer?.phone || '',
     type: normalizeOrderTypeCode(row.orderType || 'DINE_IN'),
     source: row.source || extras.source || 'POS',
     table: row.tableName || '',
@@ -716,6 +767,7 @@ export function mapOrder(row, extras = {}) {
     paymentStatus,
     isOngoing,
     ongoingLabel,
+    isEdited: Boolean(row.isEdited ?? extras.isEdited),
     lifecycle: row.lifecycle || (cancelled ? 'CANCELLED' : isOngoing ? 'ONGOING' : 'COMPLETED'),
     paymentMethod: paymentKindFromName(row.paymentTypeName),
     paymentTypeId: row.paymentTypeId ? String(row.paymentTypeId) : '',
@@ -802,13 +854,23 @@ export function buildOrderItemsPayload(lines = []) {
 }
 
 export function formatFloorLabel(value = '') {
-  const raw = String(value || '').trim()
-  if (!raw) return 'Main floor'
-  if (/^main(\s+floor)?$/i.test(raw)) return 'Main floor'
-  const numbered = raw.match(/^(?:floor\s*)?(\d+[a-z]?)$/i)
+  const raw = String(value || '').trim().replace(/\s+/g, ' ')
+  if (!raw) return 'Main Floor'
+  if (/^main(\s+floor)?$/i.test(raw)) return 'Main Floor'
+  // "Floor 1" / "1" → Floor 1
+  const numbered = raw.match(/^(?:floor\s+)?(\d+[a-z]?)$/i)
   if (numbered) return `Floor ${numbered[1]}`
-  if (/^floor\b/i.test(raw)) return raw.replace(/^floor/i, 'Floor')
-  return `Floor ${raw}`
+  // "Floor Ground" (old prefix) → "Ground Floor"
+  const prefixed = raw.match(/^floor\s+(.+)$/i)
+  if (prefixed && !/\bfloor\b/i.test(prefixed[1])) {
+    return `${prefixed[1]} Floor`
+  }
+  // Already ends with / contains Floor — keep (no "Floor Ground Floor").
+  if (/\bfloor\b/i.test(raw)) {
+    return raw.replace(/\bfloor\b/gi, 'Floor')
+  }
+  // Named levels: Floor at the end → "Ground Floor"
+  return `${raw} Floor`
 }
 
 export function mapTables(rows = []) {
@@ -866,6 +928,9 @@ export function mapPaymentTypes(rows = []) {
     kind: paymentKindFromName(row.name),
     tax: Number(row.tax) || 0,
     sortOrder: Number(row.sortOrder) || 0,
+    walletNumbers: (Array.isArray(row.walletNumbers) ? row.walletNumbers : [])
+      .map((item) => String(item || '').trim())
+      .filter(Boolean),
   })).sort((a, b) => a.sortOrder - b.sortOrder)
 }
 
@@ -1038,12 +1103,21 @@ export function mapCatalog(categories = [], orderType = 'DINE_IN') {
         choiceGroups: mapGroups(row.choiceGroups, orderType, `var:${row.id}`),
       }))
       const choiceGroups = mapGroups(item.choiceGroups, orderType, 'item')
-      const dealChoices = (item.dealItems || []).flatMap((deal, dealIndex) => mapGroups(
-        deal.choiceGroups,
-        orderType,
-        `deal:${dealIndex}:${deal.id || deal.menuItemId || dealIndex}`,
-        deal.name || '',
-      ))
+      const dealChoices = (item.dealItems || []).flatMap((deal, dealIndex) => {
+        const own = deal.choiceGroups || []
+        const fromVariation = deal.variation?.choiceGroups || []
+        const seen = new Set(own.map((group) => String(group.id)))
+        const merged = [
+          ...own,
+          ...fromVariation.filter((group) => !seen.has(String(group.id))),
+        ]
+        return mapGroups(
+          merged,
+          orderType,
+          `deal:${dealIndex}:${deal.id || deal.menuItemId || dealIndex}`,
+          deal.name || '',
+        )
+      })
       products.push({
         id: String(item.id),
         code: item.sku || item.code || `MI-${item.id}`,

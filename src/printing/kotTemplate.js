@@ -8,11 +8,11 @@ function esc(value) {
 
 function lineHtml(item, large) {
   const qty = Math.max(1, Number(item.qty ?? item.quantity) || 1)
-  const name = item.name || 'Item'
+  const base = item.name || 'Item'
   const variation = item.variation || item.variationName || ''
-  const choices = (item.choices || []).filter(Boolean)
+  const name = variation && !String(base).includes(`(${variation})`) ? `${base} (${variation})` : base
+  const detail = (item.choices || []).filter(Boolean).join(', ')
   const note = item.instructions || item.notes || ''
-  const detail = [variation, ...choices].filter(Boolean).join(', ')
   return `
     <div class="item ${large ? 'large' : 'small'}">
       <div class="name">${esc(qty)} x ${esc(name)}</div>
@@ -79,7 +79,7 @@ export function kotTicketHtml({
     </div>
     <hr class="dash" />
     ${sections || '<div class="name">No items</div>'}
-    ${notes ? `<hr class="dash" /><div class="note">Note: ${esc(notes)}</div>` : ''}
+    ${notes ? `<hr class="dash" /><div class="note">Order note: ${esc(notes)}</div>` : ''}
   </div>
 </body>
 </html>`

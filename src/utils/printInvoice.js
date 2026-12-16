@@ -1,5 +1,5 @@
 import { mainLogoUrl } from '../components/BranchLogo'
-import { dealContents, formatDateTime, formatShortDate, formatTime, lineMeta, orderLabel, typeLabel } from './format'
+import { dealContents, formatDateTime, formatShortDate, formatTime, lineMeta, lineName, orderLabel, typeLabel } from './format'
 import { normalizeSalesSummary } from './salesSummary'
 
 function orderChannel(type = '') {
@@ -55,10 +55,36 @@ const FONT_LINK = `<link rel="stylesheet" href="https://fonts.googleapis.com/css
 
 const PRINT_SCRIPT = `
   <script>
+    function closeTicket() {
+      try { window.close(); } catch (e) {}
+    }
     function goPrint() {
       if (window.__printed) return;
       window.__printed = true;
+      var done = false;
+      function finish() {
+        if (done) return;
+        done = true;
+        // Close the prep/invoice tab after print OR cancel — avoid a second manual close.
+        setTimeout(closeTicket, 120);
+      }
+      window.addEventListener('afterprint', finish);
+      try {
+        if (window.matchMedia) {
+          var media = window.matchMedia('print');
+          if (media && media.addEventListener) {
+            media.addEventListener('change', function (event) {
+              if (!event.matches) finish();
+            });
+          }
+        }
+      } catch (e) {}
       try { window.focus(); window.print(); } catch (e) {}
+      // Chromium: print() blocks until dialog closes, then this runs.
+      // Async browsers rely on afterprint / matchMedia above.
+      finish();
+      // Safety if afterprint never fires and print() returned early.
+      setTimeout(finish, 2500);
     }
     function afterFonts(run) {
       if (document.fonts && document.fonts.ready) {
@@ -115,19 +141,38 @@ function orderNoteText(notes = '') {
     .trim()
 }
 
+function customerNameOf(order) {
+  if (!order) return ''
+  const nested = order.customer && typeof order.customer === 'object' ? order.customer : null
+  const fromNotes = String(order.notes || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .find((line) => /^Guest:\s+\S/i.test(line))
+  return filled(
+    typeof order.customer === 'string' ? order.customer : '',
+  )
+    || filled(order.customerName)
+    || filled(nested?.name)
+    || filled(nested?.fullName)
+    || (fromNotes ? fromNotes.replace(/^Guest:\s+/i, '').trim() : '')
+    || ''
+}
+
 function metaRows(order, user) {
   const created = order.createdAt ? new Date(order.createdAt) : new Date()
   const channel = orderChannel(order.type)
   const dineIn = channel === 'dine-in'
   const address = deliveryAddress(order)
+  const customerName = customerNameOf(order)
+  const when = [formatShortDate(created), formatTime(created)].filter(Boolean).join(' · ')
   return [
-    filled(order.customer) ? ['Customer Name', filled(order.customer)] : null,
+    order.isEdited ? ['Ticket', 'Running Order'] : null,
+    customerName ? ['Customer Name', customerName] : null,
     filled(order.phone) ? ['Customer Number', filled(order.phone)] : null,
     address ? ['Address', address, true] : null,
     ['Order Type', filled(typeLabel(order.type))],
     dineIn ? ['Table Number', filled(order.table)] : null,
-    ['Order Date', formatShortDate(created)],
-    ['Order Time', formatTime(created)],
+    when ? ['Date / Time', when] : null,
     ['Order Taker', filled(user?.name)],
     ['Channel', filled(order.source)],
     ['Waiter', filled(order.waiter)],
@@ -143,7 +188,8 @@ function metaHtml(order, user) {
 
 function phonesHtml(phones) {
   if (!phones?.length) return ''
-  return `<div class="phones">${phones.map((phone) => `<span>${esc(phone)}</span>`).join('')}</div>`
+  // Stack numbers vertically — side-by-side wraps badly on 80mm printers.
+  return `<div class="phones">${phones.map((phone) => `<div>${esc(phone)}</div>`).join('')}</div>`
 }
 
 function taxHtml(shop) {
@@ -166,7 +212,7 @@ function itemLinesHtml(order, { showPrice }) {
     return `
       <tr>
         <td>
-          <div class="name">${esc(item.name)}</div>
+          <div class="name">${esc(lineName(item))}</div>
           ${sub}
           ${inside}
           ${note}
@@ -277,11 +323,12 @@ function shell(title, body, options = {}) {
     .val.wrap { white-space: normal; max-width: 62%; }
     .phones {
       display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 2px 10px;
+      flex-direction: column;
+      align-items: center;
+      gap: 1px;
       margin-top: 2px;
       font-weight: 600;
+      line-height: 1.35;
     }
     .tax { margin-top: 2px; font-size: 11px; font-weight: 600; line-height: 1.35; }
     .order-no { text-align: center; font-weight: 800; font-size: 14px; margin: 4px 0 0; }
@@ -353,6 +400,7 @@ function buildCustomerHtml(order, ctx, options) {
     ${totalsHtml(order)}
     <hr class="dash" />
     <div class="status">${paid ? 'PAID' : 'UNPAID'}</div>
+    ${order.isEdited ? '<div class="status" style="font-size:16px;margin-top:0;">RUNNING ORDER</div>' : ''}
     <div class="footer">
       <div>Powered By Safinity RMS</div>
       <div>${esc(formatDateTime(new Date()))}</div>
@@ -385,6 +433,7 @@ function buildProvisionHtml(order, ctx) {
     ${totalsHtml(order)}
     <hr class="dash" />
     <div class="status">${paid ? 'PAID' : 'UNPAID'}</div>
+    ${order.isEdited ? '<div class="status" style="font-size:16px;margin-top:0;">RUNNING ORDER</div>' : ''}
     <div class="footer">
       <div>Powered By Safinity RMS</div>
       <div>${esc(formatDateTime(new Date()))}</div>
@@ -429,16 +478,17 @@ function buildKitchenHtml(order, ctx) {
     const tip = item.instructions ? `<div class="note">Note: ${esc(item.instructions)}</div>` : ''
     const sub = meta ? `<div class="sub">${esc(meta)}</div>` : ''
     const inside = (item.dealLines || []).map((line) => `<div class="sub">${esc(line.qty)} x ${esc(line.label)}</div>`).join('')
-    return `<div class="item"><div class="name">${esc(qty)} x ${esc(item.name)}</div>${sub}${inside}${tip}</div>`
+    return `<div class="item"><div class="name">${esc(qty)} x ${esc(lineName(item))}</div>${sub}${inside}${tip}</div>`
   }).join('')
   const orderType = filled(typeLabel(order.type)) || '—'
+  const when = [formatShortDate(created), formatTime(created)].filter(Boolean).join(', ')
   const detailRows = [
+    order.isEdited ? ['Ticket', 'Running Order'] : null,
     filled(order.customer) ? ['Customer', filled(order.customer)] : null,
     order.table ? ['Table', filled(order.table)] : null,
     order.waiter ? ['Waiter', filled(order.waiter)] : null,
-    ['Date', formatShortDate(created)],
-    ['Time', formatTime(created)],
-    note ? ['Note', note, true] : null,
+    when ? ['Time', when] : null,
+    note ? ['Order note', note, true] : null,
   ].filter((row) => row && row[1])
 
   return shell('Kitchen KOT', `
@@ -446,6 +496,7 @@ function buildKitchenHtml(order, ctx) {
       <div class="title" style="margin:0 0 6px;letter-spacing:0.06em;">Kitchen KOT</div>
       <div class="shop-name" style="font-size:16px;margin:0;">${esc(orderType)}</div>
       <div class="order-no" style="margin-top:6px;">${esc(orderLabel(order))}</div>
+      ${order.isEdited ? '<div class="status" style="font-size:14px;margin:6px 0 0;">RUNNING ORDER</div>' : ''}
     </div>
     <hr class="dash" />
     <div class="facts">
@@ -501,17 +552,44 @@ export function printInvoice(type, order, ctx = {}, target) {
   else if (type === 'provision') html = buildProvisionHtml(detailed, ctx)
   else html = buildCustomerHtml(detailed, ctx)
 
-  // Blob URL avoids blank about:blank windows (document.write + noopener issues).
+  const ready = target && !target.closed ? target : null
+  // Prefer writing into the click-armed window so "Preparing…" is replaced (no orphan tab).
+  if (ready) {
+    try {
+      ready.document.open()
+      ready.document.write(html)
+      ready.document.close()
+      try { ready.focus() } catch { /* ignore */ }
+      return ready
+    } catch {
+      // Fall through to blob navigation.
+    }
+  }
+
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
   const url = URL.createObjectURL(blob)
-  const ready = target && !target.closed ? target : null
-  const win = ready || window.open(url, '_blank', 'width=480,height=760')
+  if (ready) {
+    try {
+      ready.location.href = url
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      return ready
+    } catch {
+      // Open a fresh window below.
+    }
+  }
+  const win = window.open(url, '_blank', 'width=480,height=760')
   if (!win) {
     URL.revokeObjectURL(url)
+    // Armed prep window is useless if we could not print — close it.
+    try { ready?.close() } catch { /* ignore */ }
     throw new Error('Allow pop-ups to print invoices')
   }
-  if (ready) ready.location.href = url
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  // If we had to open a second window, drop the empty prep tab.
+  if (ready && ready !== win) {
+    try { ready.close() } catch { /* ignore */ }
+  }
+  return win
 }
 
 function rs(value) {

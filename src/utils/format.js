@@ -143,8 +143,26 @@ export function numericText(value, { decimal = true } = {}) {
   return `${cleaned.slice(0, dot + 1)}${cleaned.slice(dot + 1).replace(/\./g, '')}`
 }
 
+/** Variation text for a line (e.g. Single Patty). */
+export function lineVariation(line) {
+  const raw = line?.variation
+  if (!raw) return ''
+  if (typeof raw === 'string') return raw.trim()
+  return String(raw.name || '').trim()
+}
+
+/** Choices / addons only — variation belongs beside the name. */
 export function lineMeta(line) {
-  return [line.variation, ...(line.choices || []), ...(line.addons || [])].filter(Boolean).join(' · ')
+  return [...(line.choices || []), ...(line.addons || [])].filter(Boolean).join(' · ')
+}
+
+/** Item title with variation in parentheses: Chicken Burger (Single Patty). */
+export function lineName(line) {
+  const base = String(line?.name || '').trim()
+  if (!base) return ''
+  const variation = lineVariation(line)
+  if (!variation || base.includes(`(${variation})`)) return base
+  return `${base} (${variation})`
 }
 
 /** Included items on a deal. Prices on those rows are ignored. */

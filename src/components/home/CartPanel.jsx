@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Bike, Minus, Pencil, Plus, ShoppingBag, Trash2, UtensilsCrossed, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -8,7 +8,7 @@ import EmptyBasket from '../EmptyBasket'
 import DeliveryRadius from '../DeliveryRadius'
 import PromoSelects from '../PromoSelects'
 import { usePos, resolveTaxPercent, summarize } from '../../context/PosContext'
-import { lineMeta, numericText, pkr } from '../../utils/format'
+import { lineMeta, lineName, numericText, pkr } from '../../utils/format'
 import FoodImage from '../ui/FoodImage'
 import DealLines from '../ui/DealLines'
 
@@ -33,17 +33,21 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
   const editing = Boolean(editingOrder?.id)
   const needsApproval = needsItemReduceApproval(user)
 
+  const dropLine = (line) => {
+    if (editing && needsApproval && line.fromOrder) return
+    removeLine(line.id)
+  }
+
   const changeQty = (line, next) => {
-    const qty = Math.max(1, next)
+    const qty = Math.floor(Number(next) || 0)
+    if (qty <= 0) {
+      dropLine(line)
+      return
+    }
     if (editing && needsApproval && line.fromOrder && qty < (Number(line.originalQty) || line.qty)) {
       return
     }
     setQty(line.id, qty)
-  }
-
-  const dropLine = (line) => {
-    if (editing && needsApproval && line.fromOrder) return
-    removeLine(line.id)
   }
 
   const missing = useMemo(() => {
@@ -184,7 +188,7 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
               <FoodImage src={line.image} alt={line.name} className="h-16 w-16 shrink-0 rounded-2xl" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-start justify-between gap-2">
-                  <p className="truncate text-sm font-extrabold">{line.name}</p>
+                  <p className="truncate text-sm font-extrabold">{lineName(line)}</p>
                   <p className="shrink-0 text-sm font-extrabold">{pkr(line.unitPrice * line.qty)}</p>
                 </div>
                 {lineMeta(line) && <p className="truncate text-xs text-muted">{lineMeta(line)}</p>}
@@ -359,6 +363,23 @@ function ChipRow({ label, options, value, onChange }) {
 }
 
 function Stepper({ value, onChange, locked = false }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(String(value))
+
+  useEffect(() => {
+    if (!editing) setDraft(String(value))
+  }, [value, editing])
+
+  const commit = () => {
+    setEditing(false)
+    const next = Math.floor(Number(draft))
+    if (!Number.isFinite(next) || next <= 0) {
+      onChange(0)
+      return
+    }
+    if (next !== value) onChange(next)
+  }
+
   return (
     <div className="flex h-9 items-center rounded-full bg-soft">
       {!locked ? (
@@ -366,7 +387,42 @@ function Stepper({ value, onChange, locked = false }) {
       ) : (
         <span className="grid h-9 w-9 place-items-center text-muted">·</span>
       )}
-      <span className="w-5 text-center text-sm font-extrabold">{value}</span>
+      {editing && !locked ? (
+        <input
+          autoFocus
+          type="text"
+          inputMode="numeric"
+          aria-label="Quantity"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value.replace(/\D/g, '').slice(0, 4))}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              commit()
+            }
+            if (event.key === 'Escape') {
+              setDraft(String(value))
+              setEditing(false)
+            }
+          }}
+          className="h-7 w-10 rounded-md border border-orange-400 bg-white text-center text-sm font-extrabold tabular-nums outline-none"
+        />
+      ) : (
+        <button
+          type="button"
+          aria-label="Edit quantity"
+          disabled={locked}
+          onClick={() => {
+            if (locked) return
+            setDraft(String(value))
+            setEditing(true)
+          }}
+          className="min-w-[1.25rem] px-0.5 text-center text-sm font-extrabold tabular-nums disabled:opacity-60"
+        >
+          {value}
+        </button>
+      )}
       <button type="button" aria-label="Increase" onClick={() => onChange(value + 1)} className="grid h-9 w-9 place-items-center"><Plus size={14} /></button>
     </div>
   )

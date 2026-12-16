@@ -3,17 +3,20 @@ import { Pencil, X } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { usePos } from '../../context/PosContext'
-import { formatTime, lineMeta, orderLabel, pkr, prepLabel, typeLabel } from '../../utils/format'
+import { formatTime, lineMeta, lineName, orderLabel, pkr, prepLabel, typeLabel } from '../../utils/format'
 import EmptyNote from '../EmptyNote'
 import DealLines from '../ui/DealLines'
 import PrintInvoiceMenu from './PrintInvoiceMenu'
 
-export default function OrderDrawer({ order, onClose, readOnly = false, deskActions = false, kitchenEnabled = true, onStatus }) {
+export default function OrderDrawer({ order, onClose, readOnly = false, deskActions = false, allowPay = false, kitchenEnabled = true, onStatus }) {
   const { startCollect, cancelOrder, can, startEditOrder, canEditOrder, productById } = usePos()
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
   const canCancel = !readOnly && can('order:cancel') && order.apiStatus !== 'CANCELLED' && order.prepStatus !== 'cancelled'
   const showEdit = !readOnly && canEditOrder(order)
+  const showPay = (!readOnly || allowPay || deskActions)
+    && order.paymentStatus !== 'paid'
+    && order.prepStatus !== 'cancelled'
 
   const onCancel = async () => {
     if (busy) return
@@ -73,7 +76,7 @@ export default function OrderDrawer({ order, onClose, readOnly = false, deskActi
           {(order.items || []).map((item) => (
             <div key={item.id} className="rounded-xl bg-[#f8fafc] px-2.5 py-1.5">
               <div className="flex items-baseline justify-between gap-2 text-sm font-bold leading-tight text-[#0f172a]">
-                <span className="min-w-0 truncate">{item.qty} × {item.name}</span>
+                <span className="min-w-0 truncate">{item.qty} × {lineName(item)}</span>
                 <span className="shrink-0 text-xs">{pkr(item.unitPrice * item.qty)}</span>
               </div>
               {lineMeta(item) && <p className="mt-0.5 text-[11px] leading-4 text-[#64748b]">{lineMeta(item)}</p>}
@@ -126,7 +129,7 @@ export default function OrderDrawer({ order, onClose, readOnly = false, deskActi
                 Edit order
               </button>
             )}
-            {(!readOnly || deskActions) && order.paymentStatus !== 'paid' && order.prepStatus !== 'cancelled' && (
+            {showPay && (
               <button
                 type="button"
                 onClick={() => {

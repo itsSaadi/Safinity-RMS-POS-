@@ -56,6 +56,7 @@ import {
   quoteDeliveryCharge,
   rememberUser,
   resetServerPause,
+  responseMeta,
   serverIsPaused,
   setStoredBranchId,
   setStoredBranches,
@@ -68,7 +69,7 @@ import {
 import { PAYMENT_METHODS as FALLBACK_PAYMENT_METHODS } from '../data/catalog'
 import { isLocalOrderId, isNetworkError, overlayOrderPatches, pendingForBranch, readManualOffline, readOfflineQueue, readOrderPatches, writeManualOffline, writeOfflineQueue, writeOrderPatches } from '../offlineQueue'
 import { hydrateChoiceMap, lineGroups } from '../utils/choices'
-import { closedCartMessage, readBranchGate } from '../utils/branchHours'
+import { closedCartMessage, isTodayBoardOpen, readBranchGate } from '../utils/branchHours'
 import { orderLabel, uid } from '../utils/format'
 import { computePromoDiscount, mapPromos, voucherAvailable } from '../utils/promos'
 import { itemSignature } from '../utils/printInvoice'
@@ -236,6 +237,7 @@ function mergeOrderReadyFlags(incoming, previous = []) {
       ...order,
       customer: order.customer || old.customer || '',
       phone: order.phone || old.phone || '',
+      isEdited: Boolean(order.isEdited || old.isEdited),
       items: nextItems.map((item) => {
         const match = (old.items || []).find((row) => row.id === item.id)
         return match ? { ...item, ready: Boolean(match.ready) } : item
@@ -320,7 +322,10 @@ export function PosProvider({ children }) {
   const [discounts, setDiscounts] = useState(() => mapPromos(getStoredUser()?.branch?.discounts))
   const [vouchers, setVouchers] = useState(() => mapPromos(getStoredUser()?.branch?.vouchers).filter(voucherAvailable))
   const [cart, setCart] = useState(readCart)
-  const [orders, setOrders] = useState(() => overlayOrderPatches(seedOrders.current?.orders || [], readOrderPatches(), getStoredBranchId()).filter(isOpenOrder))
+  const [orders, setOrders] = useState(() => {
+    if (!isTodayBoardOpen(getStoredUser()?.branch)) return []
+    return overlayOrderPatches(seedOrders.current?.orders || [], readOrderPatches(), getStoredBranchId()).filter(isOpenOrder)
+  })
   const [history, setHistory] = useState(() => overlayOrderPatches(seedOrders.current?.orders || [], readOrderPatches(), getStoredBranchId()))
   ordersRef.current = orders
   historyRef.current = history
@@ -379,8 +384,11 @@ export function PosProvider({ children }) {
   }, [cart])
 
   const toast = (message, tone = 'ok') => {
+    const text = String(message || '').trim()
+    if (!text) return
     const id = uid('toast')
-    setToasts((current) => [...current, { id, message, tone }])
+    // Replace same message so order-time toasts do not stack repeatedly.
+    setToasts((current) => [...current.filter((item) => item.message !== text), { id, message: text, tone }])
     window.setTimeout(() => {
       setToasts((current) => current.filter((item) => item.id !== id))
     }, 2800)
@@ -739,9 +747,10 @@ export function PosProvider({ children }) {
 
   const upsertOrder = (mapped) => {
     if (!mapped) return null
+    const boardOpen = isTodayBoardOpen(user?.branch)
     setOrders((current) => {
       const without = current.filter((row) => row.id !== mapped.id)
-      if (!isOpenOrder(mapped)) return without
+      if (!boardOpen || !isOpenOrder(mapped)) return without
       return [mapped, ...without].sort((a, b) => b.createdAt - a.createdAt)
     })
     setHistory((current) => {
@@ -757,14 +766,43 @@ export function PosProvider({ children }) {
       : {},
   )
 
-  const paintOrders = (selectedBranchId, mapped) => {
+  const paintOrders = (selectedBranchId, mapped, person = user) => {
+    const boardOpen = isTodayBoardOpen(person?.branch)
     const pending = pendingForBranch(queueRef.current, selectedBranchId)
     const pendingIds = new Set(pending.map((order) => order.id))
     const local = overlayOrderPatches(mapped, patchRef.current, selectedBranchId)
-    const open = [...pending.filter(isOpenOrder), ...local.filter((order) => isOpenOrder(order) && !pendingIds.has(order.id))]
     const all = [...pending, ...local.filter((order) => !pendingIds.has(order.id))]
-    setOrders((current) => mergeOrderReadyFlags(open, current))
+    // After close: Today stays empty — unpaid are collected from Order History.
+    const open = boardOpen
+      ? [...pending.filter(isOpenOrder), ...local.filter((order) => isOpenOrder(order) && !pendingIds.has(order.id))]
+      : []
+    setOrders((current) => mergeOrderReadyFlags(open, boardOpen ? current : []))
     setHistory((current) => mergeOrderReadyFlags(all, current))
+  }
+
+  const applyBusinessDayMeta = (meta, person = user) => {
+    const day = meta?.businessDay
+    if (!day || !person?.branch) return person
+    const acceptingOrders = day.acceptingOrders != null ? Boolean(day.acceptingOrders) : person.branch.acceptingOrders
+    const next = {
+      ...person,
+      branch: {
+        ...person.branch,
+        acceptingOrders,
+        businessDay: {
+          ...(person.branch.businessDay || {}),
+          ...day,
+          acceptingOrders,
+        },
+      },
+    }
+    setUser((current) => {
+      if (!current?.branch) return current
+      if (current.branch.id && person.branch.id && String(current.branch.id) !== String(person.branch.id)) return current
+      rememberUser(next)
+      return { ...current, branch: next.branch }
+    })
+    return next
   }
 
   const loadOrders = async (selectedBranchId = branchId, person = user, { force = false, silent = false } = {}) => {
@@ -780,7 +818,7 @@ export function PosProvider({ children }) {
     }
     const cached = getStoredOrders(selectedBranchId)
     const hasCache = Boolean(cached?.orders)
-    if (hasCache) paintOrders(selectedBranchId, cached.orders)
+    if (hasCache) paintOrders(selectedBranchId, cached.orders, person)
     const stamp = ordersFetchedAt.current[String(selectedBranchId)] || 0
     if (!force && hasCache && Date.now() - stamp < 20000) return
     if (!silent) setOrdersLoading(true)
@@ -790,11 +828,13 @@ export function PosProvider({ children }) {
         restaurantId: person.restaurantId || person.restaurant?.id || undefined,
         limit: 100,
       })
+      const meta = responseMeta(payload)
+      const nextPerson = meta?.businessDay ? applyBusinessDayMeta(meta, person) : person
       const rows = Array.isArray(payload)
         ? payload
         : payload?.items || payload?.data || payload?.results || []
       const mapped = rows.map((row) => mapOrder(row)).filter(Boolean)
-      paintOrders(selectedBranchId, mapped)
+      paintOrders(selectedBranchId, mapped, nextPerson)
       setStoredOrders(selectedBranchId, mapped)
       ordersFetchedAt.current[String(selectedBranchId)] = Date.now()
     } catch (error) {
@@ -802,11 +842,18 @@ export function PosProvider({ children }) {
         setNetworkOnline(false)
         const pending = pendingForBranch(queueRef.current, selectedBranchId)
         if (pending.length) {
-          setOrders((current) => (current.length ? current : pending.filter(isOpenOrder)))
+          const boardOpen = isTodayBoardOpen(person?.branch)
+          if (boardOpen) {
+            setOrders((current) => (current.length ? current : pending.filter(isOpenOrder)))
+          } else {
+            setOrders([])
+          }
           setHistory((current) => {
             const ids = new Set(current.map((order) => order.id))
             return [...pending.filter((order) => !ids.has(order.id)), ...current]
           })
+        } else if (!isTodayBoardOpen(person?.branch)) {
+          setOrders([])
         }
       } else if (!silent && error.status !== 403) toast(error.message || 'Could not load orders', 'bad')
     } finally {
@@ -1293,7 +1340,8 @@ export function PosProvider({ children }) {
       riderId: objectIdOrNull(deliveryLike ? cart.riderId : null),
       paymentTypeId,
       notes: [
-        !objectIdOrNull(cart.customerId) && String(cart.customer || '').trim() ? `Guest: ${String(cart.customer).trim()}` : '',
+        // Keep guest/customer name on the ticket even when customerId is set (API has no customerName field).
+        String(cart.customer || '').trim() ? `Guest: ${String(cart.customer).trim()}` : '',
         cart.externalRef && `Ref: ${cart.externalRef}`,
         String(cart.notes || '').trim(),
         payment.notes,
@@ -1397,18 +1445,20 @@ export function PosProvider({ children }) {
       }
       throw error
     }
-    let mapped = mapOrder(updated, { customer: cart.customer, phone: cart.phone, address: cart.address })
+    let mapped = mapOrder(updated, { customer: cart.customer, phone: cart.phone, address: cart.address, isEdited: true })
+    mapped = { ...mapped, isEdited: true }
 
     if (!kitchenEnabled && mapped.apiStatus !== 'DISPATCHED' && mapped.prepStatus !== 'dispatched' && mapped.prepStatus !== 'cancelled') {
       try {
         const staged = await updateOrderStatus(mapped.id, 'DISPATCHED')
-        mapped = mapOrder(staged, { customer: cart.customer, phone: cart.phone, address: cart.address }) || {
+        mapped = mapOrder(staged, { customer: cart.customer, phone: cart.phone, address: cart.address, isEdited: true }) || {
           ...mapped,
           prepStatus: 'dispatched',
           apiStatus: 'DISPATCHED',
         }
+        mapped = { ...mapped, isEdited: true }
       } catch {
-        mapped = { ...mapped, prepStatus: 'dispatched', apiStatus: 'DISPATCHED' }
+        mapped = { ...mapped, prepStatus: 'dispatched', apiStatus: 'DISPATCHED', isEdited: true }
       }
     }
 
@@ -1427,9 +1477,10 @@ export function PosProvider({ children }) {
         paymentTypeId,
         amountPaid,
         amountReturn: Math.max(0, Number(payment.change != null ? payment.change : amountPaid - mapped.amount) || 0),
-        notes: payment.txn || payment.wallet || undefined,
+        notes: payment.wallet || payment.txn || undefined,
       })
-      mapped = mapOrder(updated, { customer: cart.customer, phone: cart.phone, address: cart.address })
+      mapped = mapOrder(updated, { customer: cart.customer, phone: cart.phone, address: cart.address, isEdited: true })
+      mapped = { ...mapped, isEdited: true }
     }
 
     upsertOrder(mapped)
@@ -1553,7 +1604,7 @@ export function PosProvider({ children }) {
           paymentTypeId: body.paymentTypeId,
           amountPaid,
           amountReturn: order.amountReturn,
-          notes: payment.txn || payment.wallet || undefined,
+          notes: payment.wallet || payment.txn || undefined,
         } : null,
         order,
       }])
@@ -1628,7 +1679,7 @@ export function PosProvider({ children }) {
         paymentTypeId: body.paymentTypeId,
         amountPaid,
         amountReturn: Math.max(0, Number(payment.change != null ? payment.change : amountPaid - mapped.amount) || 0),
-        notes: payment.txn || payment.wallet || undefined,
+        notes: payment.wallet || payment.txn || undefined,
       })
       mapped = mapOrder(paid, { customer: cart.customer, phone: cart.phone, address: cart.address })
     }
@@ -1779,7 +1830,7 @@ export function PosProvider({ children }) {
         paymentTypeId,
         amountPaid,
         amountReturn: order.amountReturn,
-        notes: payment.notes || payment.txn || undefined,
+        notes: payment.notes || payment.wallet || payment.txn || undefined,
       }
       if (isLocalOrderId(orderId)) {
         replaceQueue((current) => current.map((item) => (
@@ -1810,7 +1861,7 @@ export function PosProvider({ children }) {
         paymentTypeId,
         amountPaid,
         amountReturn: Math.max(0, Number(payment.change != null ? payment.change : amountPaid - (existing?.amount || 0)) || 0),
-        notes: payment.notes || payment.txn || undefined,
+        notes: payment.notes || payment.wallet || payment.txn || undefined,
       })
       const mapped = mapOrder(paid, {
         customer: existing?.customer,
@@ -2051,6 +2102,10 @@ export function PosProvider({ children }) {
 
   useEffect(() => {
     if (!branchId) return
+    if (!isTodayBoardOpen(user?.branch)) {
+      setOrders([])
+      return
+    }
     const pending = pendingForBranch(queueRef.current, branchId).filter(isOpenOrder)
     if (!pending.length) return
     setOrders((current) => {
@@ -2058,7 +2113,7 @@ export function PosProvider({ children }) {
       const extra = pending.filter((order) => !ids.has(order.id))
       return extra.length ? [...extra, ...current].sort((a, b) => b.createdAt - a.createdAt) : current
     })
-  }, [branchId])
+  }, [branchId, user?.branch?.acceptingOrders, user?.branch?.businessDay?.isAfterClose, user?.branch?.businessDay?.acceptingOrders])
 
   const retrySync = async () => {
     if (syncingRef.current) return

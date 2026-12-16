@@ -123,7 +123,6 @@ export default function LightCounter() {
           onTable={() => openDialog('table')}
           onWaiter={() => openDialog('waiter')}
           onRider={() => openDialog('rider')}
-          onMethod={() => openDialog('method')}
           onPrint={async () => {
             if (openingOrder.current) return
             if (!cart.lines.length) {

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Bell } from 'lucide-react'
 import { usePos } from '../context/PosContext'
-import { elapsedLabel, lineMeta, orderLabel, prepLabel, typeLabel } from '../utils/format'
+import { elapsedLabel, lineMeta, lineName, orderLabel, prepLabel, typeLabel } from '../utils/format'
 import EmptyNote from '../components/EmptyNote'
 import DealLines from '../components/ui/DealLines'
 import ModuleLoader from '../components/ui/ModuleLoader'
@@ -291,7 +291,7 @@ function Ticket({ order, now, station, action, canUpdate, onAdvance, onItem, dra
               {item.ready ? '✓' : ''}
             </button>
             <div className="min-w-0 flex-1">
-              <p className={`text-xs font-bold leading-4 ${item.ready ? 'text-stone-400 line-through' : ''}`}>{item.qty} × {item.name}</p>
+              <p className={`text-xs font-bold leading-4 ${item.ready ? 'text-stone-400 line-through' : ''}`}>{item.qty} × {lineName(item)}</p>
               {lineMeta(item) && <p className="text-[10px] leading-4 text-stone-500">{lineMeta(item)}</p>}
               <DealLines source={productById(item.productId) || item} className="space-y-0.5 text-[10px] font-semibold leading-4 text-stone-500" />
               {item.instructions && <p className="text-[10px] font-bold leading-4 text-orange-800 dark:text-orange-200">Note: {item.instructions}</p>}

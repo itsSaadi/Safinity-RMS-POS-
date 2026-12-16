@@ -9,7 +9,7 @@ import Chip from './Chip'
 import OrderSummary from './OrderSummary'
 import TotalBar from './TotalBar'
 
-export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onWaiter, onRider, onMethod, onPrint, onNote, onDiscount, onClear, onPayNow, onPayLater, onCancelEdit }) {
+export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onWaiter, onRider, onPrint, onNote, onDiscount, onClear, onPayNow, onPayLater, onCancelEdit }) {
   const { cart, updateCart, setOrderType, setQty, removeLine, paymentTypes, tables, waiters, riders, orderTypes, orderChannel, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, editingOrder, user } = usePos()
   const selectedPayment = paymentTypes.find((item) => item.id === cart.paymentTypeId)
     || paymentTypes.find((item) => item.kind === payMethod || item.id === payMethod)
@@ -19,7 +19,6 @@ export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onW
     taxInclusive,
     { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 },
   )
-  const methodLabel = selectedPayment?.label || 'Cash'
   const countLabel = `${totals.count} item${totals.count === 1 ? '' : 's'}`
   const selectedTable = tables.find((table) => table.id === cart.tableId)
   const selectedWaiter = waiters.find((waiter) => waiter.id === cart.waiterId)
@@ -34,16 +33,21 @@ export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onW
   const needsApproval = needsItemReduceApproval(user)
   const branchGate = useBranchGate()
 
-  const changeQty = (line, next) => {
-    if (editing && needsApproval && line.fromOrder && next < (Number(line.originalQty) || line.qty)) {
-      return
-    }
-    setQty(line.id, next)
-  }
-
   const dropLine = (line) => {
     if (editing && needsApproval && line.fromOrder) return
     removeLine(line.id)
+  }
+
+  const changeQty = (line, next) => {
+    const qty = Math.floor(Number(next) || 0)
+    if (qty <= 0) {
+      dropLine(line)
+      return
+    }
+    if (editing && needsApproval && line.fromOrder && qty < (Number(line.originalQty) || line.qty)) {
+      return
+    }
+    setQty(line.id, qty)
   }
 
   return (
@@ -164,7 +168,7 @@ export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onW
           />
         ))}
       </div>
-      <OrderSummary totals={totals} methodLabel={methodLabel} onMethod={onMethod} />
+      <OrderSummary totals={totals} />
       {cart.notes ? (
         <button type="button" onClick={onNote} className="mx-3 mb-1 rounded-xl bg-[#f8fafc] px-2.5 py-1.5 text-left text-[11px] text-[#475569]">
           Note: {cart.notes}
@@ -174,12 +178,12 @@ export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onW
         <div className="grid grid-cols-3 gap-1 px-3 pb-1.5">
           <Button className="h-8 min-h-0 gap-0.5 !border-transparent !bg-[#e0f2fe] px-1 text-[10px] !text-[#0369a1] whitespace-nowrap" onClick={onPrint}><Printer size={12} className="shrink-0" /> Open order</Button>
           <Button className="h-8 min-h-0 gap-0.5 !border-transparent !bg-[#f1f5f9] px-1 text-[10px] !text-[#334155] whitespace-nowrap" onClick={onNote}><NotebookPen size={12} className="shrink-0" /> Note</Button>
-          <Button className="h-8 min-h-0 gap-0.5 !border-transparent !bg-[#fff4d6] px-1 text-[10px] !text-[#b45309] whitespace-nowrap" onClick={onDiscount}><Percent size={12} className="shrink-0" /> Discount</Button>
+          <Button className="h-8 min-h-0 gap-0.5 !border-transparent !bg-[#f1f5f9] px-1 text-[10px] !text-[#334155] whitespace-nowrap" onClick={onDiscount}><Percent size={12} className="shrink-0" /> Discount</Button>
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-1 px-3 pb-1.5">
           <Button className="h-8 min-h-0 gap-1 !border-transparent !bg-[#f1f5f9] px-2 text-[11px] !text-[#334155]" onClick={onNote}><NotebookPen size={13} /> Note</Button>
-          <Button className="h-8 min-h-0 gap-1 !border-transparent !bg-[#fff4d6] px-2 text-[11px] !text-[#b45309]" onClick={onDiscount}><Percent size={13} /> Discount</Button>
+          <Button className="h-8 min-h-0 gap-1 !border-transparent !bg-[#f1f5f9] px-2 text-[11px] !text-[#334155]" onClick={onDiscount}><Percent size={13} /> Discount</Button>
         </div>
       )}
       <TotalBar

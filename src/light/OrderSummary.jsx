@@ -8,7 +8,7 @@ import { money } from './money'
 
 const DELIVERY = new Set(['delivery', 'foodpanda', 'bite'])
 
-export default function OrderSummary({ totals, methodLabel, onMethod }) {
+export default function OrderSummary({ totals }) {
   const [open, setOpen] = useState(false)
   const { cart, updateCart, serviceFee, deliveryFee, deliveryCharges, discounts, vouchers } = usePos()
   const discountPreset = discounts.find((row) => row.id === cart.discountId)
@@ -36,9 +36,6 @@ export default function OrderSummary({ totals, methodLabel, onMethod }) {
         <button type="button" onClick={() => setOpen((value) => !value)} className="flex h-8 min-w-0 items-center gap-1.5 text-left text-[11px] text-[var(--pos-muted)]">
           <span className="truncate">Subtotal {money(totals.subtotal)} · Charges {money(charges)}</span>
           <ChevronDown size={14} className={`shrink-0 ${open ? 'rotate-180' : ''}`} />
-        </button>
-        <button type="button" onClick={onMethod} className="h-8 shrink-0 rounded-full border border-[var(--pos-border)] px-3 text-[11px] font-semibold uppercase tracking-wide active:bg-[#eef3fb]">
-          {methodLabel}
         </button>
       </div>
       <div className={`mt-1.5 grid gap-1.5 ${deliveryLike ? 'grid-cols-2' : 'grid-cols-1'}`}>

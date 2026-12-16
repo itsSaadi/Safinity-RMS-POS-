@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Banknote, Check, CreditCard, Smartphone, Wallet, X } from 'lucide-react'
+import { Banknote, CreditCard, Smartphone, Wallet, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { resolveTaxPercent, summarize, usePos } from '../../context/PosContext'
-import { cashSuggestions, numericText, orderLabel, pkr } from '../../utils/format'
-import { preparePrintWindow, printInvoice } from '../../utils/printInvoice'
+import { cashSuggestions, numericText, pkr } from '../../utils/format'
+import { printInvoice } from '../../utils/printInvoice'
 import { armPlacePrintWindows, consumeArmedKitchenWindow, consumeArmedPrintWindow } from '../../printing/printOrder'
 import Overlay from '../ui/Overlay'
 import { BusySpinner } from '../ui/ModuleLoader'
@@ -34,10 +34,8 @@ export default function CheckoutModal({ onClose }) {
   const [cashPart, setCashPart] = useState('')
   const [cardPart, setCardPart] = useState('')
   const [wallet, setWallet] = useState('')
-  const [txn, setTxn] = useState('')
   const [creditName, setCreditName] = useState(cart.customer)
   const [error, setError] = useState('')
-  const [done, setDone] = useState(null)
   const [busy, setBusy] = useState(false)
 
   const receivedNum = Number(received) || 0
@@ -66,9 +64,19 @@ export default function CheckoutModal({ onClose }) {
       setError('Amount received is less than the total')
       return
     }
-    if ((method === 'easypaisa' || method === 'jazzcash') && (!wallet.trim() || !txn.trim())) {
-      setError('Add the wallet number and transaction id')
-      return
+    const activePayment = paymentTypes.find((item) => item.id === paymentTypeId)
+      || paymentTypes.find((item) => item.kind === method)
+      || selectedPayment
+    if (method === 'easypaisa' || method === 'jazzcash') {
+      const numbers = activePayment?.walletNumbers || []
+      if (!numbers.length) {
+        setError('Add wallet numbers on this payment type in admin')
+        return
+      }
+      if (!wallet.trim()) {
+        setError('Select the wallet number')
+        return
+      }
     }
     if (method === 'mixed' && cashNum + cardNum !== totals.total) {
       setError('Cash and card must add up to the total')
@@ -78,9 +86,6 @@ export default function CheckoutModal({ onClose }) {
       setError('Add the account name for credit')
       return
     }
-    const activePayment = paymentTypes.find((item) => item.id === paymentTypeId)
-      || paymentTypes.find((item) => item.kind === method)
-      || selectedPayment
     const payment = {
       method,
       paymentTypeId: activePayment?.id || paymentTypeId,
@@ -91,6 +96,7 @@ export default function CheckoutModal({ onClose }) {
       cashAmount: method === 'cash' ? totals.total : method === 'mixed' ? cashNum : method === 'credit' ? Math.min(receivedNum, totals.total) : 0,
       cardAmount: method === 'card' ? totals.total : method === 'mixed' ? cardNum : 0,
       balance: method === 'credit' ? Math.max(0, totals.total - receivedNum) : 0,
+      wallet: (method === 'easypaisa' || method === 'jazzcash') ? wallet.trim() : undefined,
     }
     const wasEditing = editing
     const printCtx = {
@@ -103,40 +109,25 @@ export default function CheckoutModal({ onClose }) {
     let invoiceWindow = null
     let kitchenWindow = null
     try {
-      if (wasEditing) {
-        invoiceWindow = preparePrintWindow()
-      } else {
-        const armed = armPlacePrintWindows(user, { kitchen: kitchenEnabled })
-        invoiceWindow = armed.customer
-        kitchenWindow = armed.kitchen
-      }
+      // Arm once — placeOrder/printPlacedOrder reuses these (no second orphan popup).
+      const armed = armPlacePrintWindows(user, { kitchen: true })
+      invoiceWindow = armed.customer
+      kitchenWindow = armed.kitchen
     } catch (error) {
       toast(error.message || 'Allow pop-ups to print the invoice', 'bad')
       return
     }
     setBusy(true)
     try {
-      const order = await placeOrder({ ...payment, wallet, txn })
-      if (wasEditing) {
-        try {
-          printInvoice('customer', order, printCtx, invoiceWindow)
-        } catch (error) {
-          invoiceWindow?.close()
-          toast(error.message || 'Could not print the invoice', 'bad')
-        }
-      } else if (order?.offline) {
+      const order = await placeOrder(payment)
+      if (order?.offline) {
         const win = consumeArmedPrintWindow() || invoiceWindow
         const kot = consumeArmedKitchenWindow() || kitchenWindow
         if (win) printInvoice('customer', order, printCtx, win)
-        if (kitchenEnabled && kot) printInvoice('kitchen', order, printCtx, kot)
-        else kot?.close()
+        if (kot) printInvoice('kitchen', order, printCtx, kot)
       }
-      if (wasEditing) {
-        onClose?.()
-        navigate('/orders')
-        return
-      }
-      setDone({ ...order, change, wallet, txn, creditName })
+      onClose?.()
+      if (wasEditing) navigate('/orders')
     } catch (error) {
       consumeArmedPrintWindow()
       consumeArmedKitchenWindow()
@@ -146,27 +137,6 @@ export default function CheckoutModal({ onClose }) {
     } finally {
       setBusy(false)
     }
-  }
-
-  if (done) {
-    return (
-      <Overlay onClose={onClose} className="max-w-lg rounded-[32px]">
-        <div className="p-6">
-          <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-good/15 text-good">
-            <Check size={28} />
-          </div>
-          <h2 className="mt-3 text-center font-display text-2xl">Ticket sent</h2>
-          <p className="text-center text-sm text-muted">{orderLabel(done)} {kitchenEnabled ? 'is on the kitchen pass' : 'is ready'}</p>
-          <div className="mt-5 space-y-2 rounded-3xl bg-soft p-4 text-sm">
-            <div className="flex justify-between"><span>Total</span><strong>{pkr(done.amount)}</strong></div>
-            <div className="flex justify-between"><span>Method</span><strong className="capitalize">{done.paymentMethod}</strong></div>
-            {done.paymentMethod === 'cash' && <div className="flex justify-between"><span>Change</span><strong>{pkr(done.change)}</strong></div>}
-            {done.balance > 0 && <div className="flex justify-between"><span>Balance</span><strong>{pkr(done.balance)}</strong></div>}
-          </div>
-          <button type="button" onClick={onClose} className="mt-4 h-12 w-full rounded-2xl bg-brand font-bold text-white">New order</button>
-        </div>
-      </Overlay>
-    )
   }
 
   return (
@@ -198,6 +168,7 @@ export default function CheckoutModal({ onClose }) {
                 setMethod(item.kind)
                 setPaymentTypeId(item.id)
                 updateCart({ paymentTypeId: item.id })
+                setWallet(item.walletNumbers?.[0] || '')
                 setError('')
               }}
               className={`flex flex-col items-start justify-between gap-1 rounded-xl border px-2 py-2 text-left ${paymentTypeId === item.id || method === item.kind ? 'border-[#16a34a] bg-[#16a34a] text-white' : 'border-line'}`}
@@ -228,12 +199,24 @@ export default function CheckoutModal({ onClose }) {
             </div>
           )}
           {(method === 'easypaisa' || method === 'jazzcash') && (
-            <>
-              <Field label="Wallet number" value={wallet} onChange={setWallet} />
-              <Field label="Transaction id" value={txn} onChange={setTxn} />
-            </>
+            <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
+              Wallet number
+              {(activePayment?.walletNumbers || []).length ? (
+                <select
+                  value={wallet}
+                  onChange={(event) => setWallet(event.target.value)}
+                  className="mt-1 h-11 w-full rounded-2xl border border-line bg-bg px-3 text-sm font-semibold normal-case tracking-normal text-ink outline-none focus:border-orange-400"
+                >
+                  <option value="">Select number</option>
+                  {(activePayment.walletNumbers || []).map((number) => (
+                    <option key={number} value={number}>{number}</option>
+                  ))}
+                </select>
+              ) : (
+                <p className="mt-1 text-xs font-semibold normal-case tracking-normal text-red-500">No numbers set in admin for this payment type</p>
+              )}
+            </label>
           )}
-          {method === 'card' && <Field label="Approval code" value={txn} onChange={setTxn} />}
           {method === 'credit' && <Field label="Account name" value={creditName} onChange={setCreditName} />}
         </div>
         <div className="mt-2.5 grid grid-cols-3 gap-1.5 rounded-xl bg-soft px-2 py-2 text-center">
