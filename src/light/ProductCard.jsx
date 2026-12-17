@@ -1,8 +1,11 @@
 import { useState } from 'react'
-import { Plus, UtensilsCrossed } from 'lucide-react'
+import { usePos } from '../context/PosContext'
+import { branchLogoUrl } from '../components/BranchLogo'
 import { money } from './money'
 
 export default function ProductCard({ product, onAdd }) {
+  const { user } = usePos()
+  const logo = branchLogoUrl(user)
   const [failed, setFailed] = useState(false)
   const showImage = product.image && !failed
 
@@ -11,9 +14,9 @@ export default function ProductCard({ product, onAdd }) {
       type="button"
       disabled={!product.available}
       onClick={() => onAdd(product)}
-      className="relative flex flex-col overflow-hidden rounded-[var(--pos-radius)] border border-[var(--pos-border)] bg-white text-center shadow-[var(--pos-shadow)] active:scale-[0.98] active:border-[var(--pos-dark)] disabled:opacity-50"
+      className="flex flex-col rounded-2xl border border-black/[0.04] bg-white p-2.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-6px_rgba(15,23,42,0.18)] transition active:translate-y-px active:shadow-[0_1px_2px_rgba(15,23,42,0.06),0_4px_12px_-4px_rgba(15,23,42,0.16)] disabled:opacity-50"
     >
-      <span className="relative block aspect-[4/3] w-full overflow-hidden bg-[#eef2f7]">
+      <span className="relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#f1f5f9]">
         {showImage ? (
           <img
             src={product.image}
@@ -22,19 +25,16 @@ export default function ProductCard({ product, onAdd }) {
             className="absolute inset-0 h-full w-full object-cover object-center"
           />
         ) : (
-          <span className="grid h-full w-full place-items-center bg-[linear-gradient(145deg,#f8fafc,#e2e8f0)]">
-            <UtensilsCrossed className="text-[var(--pos-muted)]" size={28} />
-          </span>
+          <img
+            src={logo}
+            alt=""
+            className="absolute inset-0 h-full w-full object-cover object-center"
+          />
         )}
-        {product.available ? (
-          <span className="absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-full bg-[var(--pos-dark)] text-white shadow">
-            <Plus size={15} />
-          </span>
-        ) : null}
       </span>
-      <span className="line-clamp-2 px-1.5 pt-1.5 text-[11px] font-medium leading-4">{product.name}</span>
-      <span className="px-1.5 pb-1.5 pt-0.5 text-xs font-bold tabular-nums">{money(product.price)}</span>
-      {!product.available && <span className="px-2 pb-2 text-[11px] text-[var(--pos-danger)]">Sold out</span>}
+      <span className="mt-2 truncate text-[12px] font-semibold leading-tight text-[#0f172a]">{product.name}</span>
+      <span className="mt-0.5 truncate text-[11px] font-medium tabular-nums text-[#64748b]">Rs {money(product.price)}</span>
+      {!product.available && <span className="mt-0.5 text-[10px] font-medium text-[var(--pos-danger)]">Sold out</span>}
     </button>
   )
 }

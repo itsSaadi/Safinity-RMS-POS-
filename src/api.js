@@ -477,13 +477,17 @@ export async function deleteExpense(id) {
   return api(`/expenses/${id}`, { method: 'DELETE' })
 }
 
-export async function fetchSalesReport({ branchId, from, to }) {
-  const query = new URLSearchParams({ branchId: String(branchId), from, to })
+/** Branch sales for the current / last-completed business day (from/to ignored by API). */
+export async function fetchSalesReport({ branchId, shift } = {}) {
+  const query = new URLSearchParams({ branchId: String(branchId) })
+  if (shift) query.set('shift', String(shift))
   return api(`/reports/sales?${query}`)
 }
 
-export async function fetchMenuConsumed({ branchId, from, to }) {
-  const query = new URLSearchParams({ branchId: String(branchId), from, to })
+/** Menu consumed for the current / last-completed business day (from/to ignored by API). */
+export async function fetchMenuConsumed({ branchId, shift } = {}) {
+  const query = new URLSearchParams({ branchId: String(branchId) })
+  if (shift) query.set('shift', String(shift))
   return api(`/reports/menu-consumed?${query}`)
 }
 

@@ -133,7 +133,7 @@ export default function HomePage() {
         ) : visible.length === 0 ? (
           <EmptyNote emoji="🍽️" title="No dishes" className="rounded-[28px] bg-surface shadow-card" />
         ) : (
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+          <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7">
             {visible.map((product) => (
               <ProductCard key={product.id} product={product} onOpen={openProduct} />
             ))}

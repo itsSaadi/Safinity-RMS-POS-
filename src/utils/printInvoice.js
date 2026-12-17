@@ -158,7 +158,7 @@ function customerNameOf(order) {
     || ''
 }
 
-function metaRows(order, user) {
+function metaRows(order, user, { runningOrder = true } = {}) {
   const created = order.createdAt ? new Date(order.createdAt) : new Date()
   const channel = orderChannel(order.type)
   const dineIn = channel === 'dine-in'
@@ -166,7 +166,7 @@ function metaRows(order, user) {
   const customerName = customerNameOf(order)
   const when = [formatShortDate(created), formatTime(created)].filter(Boolean).join(' · ')
   return [
-    order.isEdited ? ['Ticket', 'Running Order'] : null,
+    runningOrder && order.isEdited ? ['Ticket', 'Running Order'] : null,
     customerName ? ['Customer Name', customerName] : null,
     filled(order.phone) ? ['Customer Number', filled(order.phone)] : null,
     address ? ['Address', address, true] : null,
@@ -182,8 +182,8 @@ function metaRows(order, user) {
   ].filter((row) => row && row[1])
 }
 
-function metaHtml(order, user) {
-  return `<div class="facts">${metaRows(order, user).map(([label, value, wrap]) => `<div class="fact"><span class="label">${esc(label)}</span><span class="val${wrap ? ' wrap' : ''}">${esc(value)}</span></div>`).join('')}</div>`
+function metaHtml(order, user, options) {
+  return `<div class="facts">${metaRows(order, user, options).map(([label, value, wrap]) => `<div class="fact"><span class="label">${esc(label)}</span><span class="val${wrap ? ' wrap' : ''}">${esc(value)}</span></div>`).join('')}</div>`
 }
 
 function phonesHtml(phones) {
@@ -391,7 +391,7 @@ function buildCustomerHtml(order, ctx, options) {
       ${taxHtml(shop)}
       <div class="title">Customer Invoice</div>
     </div>
-    ${metaHtml(order, ctx.user)}
+    ${metaHtml(order, ctx.user, { runningOrder: false })}
     <hr class="dash" />
     <div class="order-no">Order No ${esc(orderLabel(order))}</div>
     <hr class="dash" />
@@ -400,7 +400,6 @@ function buildCustomerHtml(order, ctx, options) {
     ${totalsHtml(order)}
     <hr class="dash" />
     <div class="status">${paid ? 'PAID' : 'UNPAID'}</div>
-    ${order.isEdited ? '<div class="status" style="font-size:16px;margin-top:0;">RUNNING ORDER</div>' : ''}
     <div class="footer">
       <div>Powered By Safinity RMS</div>
       <div>${esc(formatDateTime(new Date()))}</div>

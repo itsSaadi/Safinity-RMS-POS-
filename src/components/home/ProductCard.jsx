@@ -1,41 +1,52 @@
 import { motion } from 'framer-motion'
-import { Plus } from 'lucide-react'
-import { categoryName } from '../../data/catalog'
+import { useState } from 'react'
+import { usePos } from '../../context/PosContext'
 import { pkr } from '../../utils/format'
-import FoodImage from '../ui/FoodImage'
+import { branchLogoUrl } from '../BranchLogo'
 
 export default function ProductCard({ product, onOpen }) {
+  const { user } = usePos()
+  const logo = branchLogoUrl(user)
+  const [failed, setFailed] = useState(false)
+  const showImage = product.image && !failed
+
   return (
     <motion.article
       layout
-      whileHover={{ y: -4 }}
+      whileHover={{ y: -3 }}
       transition={{ duration: 0.18 }}
-      className="group flex flex-col overflow-hidden rounded-2xl bg-surface shadow-card"
+      className="rounded-2xl border border-black/[0.04] bg-surface shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_24px_-8px_rgba(15,23,42,0.2)]"
     >
-      <button type="button" onClick={() => product.available && onOpen(product)} className="relative block text-left" disabled={!product.available}>
-        <FoodImage src={product.image} alt={product.name} className="aspect-[4/3] transition duration-500 group-hover:scale-[1.03]" />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent" />
-        <span className={`absolute left-2 top-2 rounded-full px-2 py-0.5 text-[10px] font-bold ${product.available ? 'bg-white/90 text-good' : 'bg-ink/80 text-white'}`}>
-          {product.available ? 'Available' : 'Sold out'}
+      <button
+        type="button"
+        onClick={() => product.available && onOpen(product)}
+        className="flex w-full flex-col p-2.5 text-left disabled:opacity-50"
+        disabled={!product.available}
+      >
+        <span className="relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#f1f5f9]">
+          {showImage ? (
+            <img
+              src={product.image}
+              alt={product.name}
+              onError={() => setFailed(true)}
+              className="absolute inset-0 h-full w-full object-cover object-center"
+            />
+          ) : (
+            <img
+              src={logo}
+              alt=""
+              className="absolute inset-0 h-full w-full object-cover object-center"
+            />
+          )}
+          {!product.available && (
+            <span className="absolute left-1.5 top-1.5 rounded-full bg-ink/80 px-1.5 py-0.5 text-[9px] font-bold text-white">
+              Sold out
+            </span>
+          )}
         </span>
-        <span className="absolute bottom-2 left-2 rounded-full bg-cream/95 px-2 py-0.5 text-xs font-extrabold text-ink">{pkr(product.price)}</span>
+        <span className="mt-2 truncate text-[12px] font-semibold leading-tight text-ink">{product.name}</span>
+        <span className="mt-0.5 truncate text-[11px] font-medium tabular-nums text-muted">{pkr(product.price)}</span>
       </button>
-      <div className="flex items-center justify-between gap-2 px-2.5 py-2">
-        <div className="min-w-0">
-          <p className="truncate text-[10px] font-bold uppercase tracking-[0.14em] text-muted">{product.categoryName || categoryName(product.category)}</p>
-          <h3 className="truncate text-sm font-extrabold leading-tight">{product.name}</h3>
-          <p className="truncate text-[11px] text-muted">{product.code}</p>
-        </div>
-        <button
-          type="button"
-          aria-label={`Add ${product.name}`}
-          disabled={!product.available}
-          onClick={() => onOpen(product)}
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand text-white transition enabled:hover:bg-orange-500 disabled:opacity-30"
-        >
-          <Plus size={16} />
-        </button>
-      </div>
     </motion.article>
   )
 }

@@ -130,19 +130,37 @@ export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) 
       </nav>
 
       <div className="flex min-w-0 items-center justify-self-end gap-1.5">
-        <OfflineToggle compact />
-        <button
-          type="button"
-          aria-label="Refresh menu"
-          disabled={refreshing}
-          onClick={() => refreshDesk()}
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[var(--pos-border)] bg-white/80 px-3 text-xs font-medium active:bg-white disabled:opacity-60"
-        >
-          <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
-          Refresh
-        </button>
-        <Pill icon={LayoutGrid} label="More" onClick={goMore} />
-        {kitchenEnabled && can('kitchen:read') ? <Pill icon={ChefHat} label="Kitchen" onClick={goKitchen} /> : null}
+        <div className="flex items-center gap-1 rounded-full border border-[var(--pos-border)] bg-white/70 p-1">
+          <OfflineToggle joined />
+          <button
+            type="button"
+            aria-label="Refresh menu"
+            disabled={refreshing}
+            onClick={() => refreshDesk()}
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-[var(--pos-text)] active:bg-white disabled:opacity-60"
+          >
+            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={goMore}
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-[var(--pos-text)] active:bg-white"
+          >
+            <LayoutGrid size={14} />
+            More
+          </button>
+          {kitchenEnabled && can('kitchen:read') ? (
+            <button
+              type="button"
+              onClick={goKitchen}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-[var(--pos-text)] active:bg-white"
+            >
+              <ChefHat size={14} />
+              Kitchen
+            </button>
+          ) : null}
+        </div>
 
         <div ref={profileRef} className="relative shrink-0">
           <button
@@ -243,14 +261,5 @@ export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) 
         )}
       </AnimatePresence>
     </header>
-  )
-}
-
-function Pill({ icon: Icon, label, onClick }) {
-  return (
-    <button type="button" onClick={onClick} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[var(--pos-border)] bg-white/80 px-3 text-xs font-medium active:bg-white">
-      <Icon size={13} />
-      {label}
-    </button>
   )
 }

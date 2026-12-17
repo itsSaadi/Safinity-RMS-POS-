@@ -2,17 +2,25 @@ import { Wifi, WifiOff } from 'lucide-react'
 import { usePos } from '../context/PosContext'
 import { BusySpinner } from './ui/ModuleLoader'
 
-export default function OfflineToggle({ compact = false }) {
+export default function OfflineToggle({ compact = false, joined = false }) {
   const { offline, syncing, offlineQueue, orderPatches, toggleOffline } = usePos()
   const count = offlineQueue.length + (orderPatches?.length || 0)
   const label = offline ? 'Offline' : 'Online'
+  const size = compact || joined ? 'h-8 px-3 text-xs' : 'h-12 px-3 text-sm'
+  const tone = offline
+    ? joined
+      ? 'bg-[#fff4d6] text-[#92400e]'
+      : 'border border-[#fcd34d] bg-[#fff4d6] text-[#92400e]'
+    : joined
+      ? 'text-[var(--pos-text,#111827)] active:bg-white'
+      : 'border border-[var(--pos-border,#e5e7eb)] bg-white/80 text-[var(--pos-text,#111827)]'
   return (
     <button
       type="button"
       onClick={() => toggleOffline()}
       aria-pressed={offline}
       aria-busy={syncing || undefined}
-      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border font-semibold ${compact ? 'h-9 px-3 text-xs' : 'h-12 px-3 text-sm'} ${offline ? 'border-[#fcd34d] bg-[#fff4d6] text-[#92400e]' : 'border-[var(--pos-border,#e5e7eb)] bg-white/80 text-[var(--pos-text,#111827)]'}`}
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full font-semibold ${size} ${tone}`}
     >
       {syncing ? <BusySpinner tone="slate" /> : offline ? <WifiOff size={compact ? 14 : 15} /> : <Wifi size={compact ? 14 : 15} />}
       <span>{label}</span>

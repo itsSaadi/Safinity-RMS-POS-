@@ -89,10 +89,25 @@ function useDateRange(lockedToday = false) {
 
 const fieldClass = 'h-9 w-full rounded-xl border border-line bg-white px-2.5 text-sm font-medium text-ink outline-none focus:border-brand'
 
+function reportBusinessDate(sales, menu) {
+  return (
+    sales?.shift?.businessDate
+    || menu?.shift?.businessDate
+    || sales?.shift?.businessDateFrom
+    || menu?.shift?.businessDateFrom
+    || ''
+  )
+}
+
+function reportBusinessHours(sales, menu) {
+  const shift = sales?.shift || menu?.shift
+  if (!shift?.openingTime || !shift?.closingTime) return ''
+  return `${shift.openingTime}–${shift.closingTime}`
+}
+
 export function StatsPage() {
   const { branchId, branchLabel, toast, can, user, currentShift } = usePos()
   const cashier = isCashier(user)
-  const range = useDateRange(cashier)
   const [tab, setTab] = useState('menu')
   const [sales, setSales] = useState(null)
   const [menu, setMenu] = useState(null)
@@ -102,10 +117,10 @@ export function StatsPage() {
   toastRef.current = toast
 
   useEffect(() => {
-    if (!branchId || !allowed || !range.from || !range.to || range.from > range.to) return undefined
-    const key = `stats:${branchId}|${range.from}|${range.to}`
+    if (!branchId || !allowed) return undefined
+    const key = `stats:${branchId}|business-day`
     const hit = getStoredRead(key)
-    // Show last snapshot immediately, but always refetch on visit / range change.
+    // Show last snapshot immediately, but always refetch on visit / branch change.
     if (hit?.data) {
       setSales(hit.data.sales || null)
       setMenu(hit.data.menu || null)
@@ -116,8 +131,8 @@ export function StatsPage() {
     let stop = false
     setLoading(true)
     Promise.all([
-      fetchSalesReport({ branchId, from: range.from, to: range.to }),
-      fetchMenuConsumed({ branchId, from: range.from, to: range.to }),
+      fetchSalesReport({ branchId }),
+      fetchMenuConsumed({ branchId }),
     ]).then(([salesPayload, menuPayload]) => {
       if (stop) return
       const next = { sales: salesPayload || null, menu: menuPayload || null }
@@ -135,11 +150,14 @@ export function StatsPage() {
       if (!stop) setLoading(false)
     })
     return () => { stop = true }
-  }, [branchId, allowed, range.from, range.to])
+  }, [branchId, allowed])
 
   const summary = normalizeSalesSummary(sales?.summary || {})
   const maxDay = Math.max(1, ...(sales?.byDay || []).map((row) => Number(row.sales) || 0))
   const menuRows = tab === 'variations' ? (menu?.variations || []) : (menu?.items || [])
+  const businessDate = reportBusinessDate(sales, menu)
+  const businessHours = reportBusinessHours(sales, menu)
+  const shiftLabel = sales?.shift?.label || menu?.shift?.label || ''
 
   const printReport = async () => {
     if (!sales) {
@@ -153,12 +171,13 @@ export function StatsPage() {
       toast(error.message || 'Allow pop-ups to print the report', 'bad')
       return
     }
-    const expenseKey = `expenses:${branchId}|${range.from}|${range.to}`
+    const day = businessDate || localYmd(new Date())
+    const expenseKey = `expenses:${branchId}|${day}|${day}`
     const expenseHit = getStoredRead(expenseKey)
     let expenses = expenseHit?.data || []
     if (!expenseHit?.data || Date.now() - expenseHit.savedAt >= 60_000) {
       try {
-        const payload = await fetchExpenses({ branchId, from: range.from, to: range.to, limit: 200 })
+        const payload = await fetchExpenses({ branchId, from: day, to: day, limit: 200 })
         expenses = asList(payload).map(mapExpense)
         setStoredRead(expenseKey, expenses)
       } catch {
@@ -213,8 +232,8 @@ export function StatsPage() {
         cashier: user?.name || 'Cashier',
         branch: branchLabel,
         logoUrl: user?.branch?.logoUrl || user?.restaurant?.logoUrl || `${window.location.origin}/main-logo.icon.png`,
-        from: range.from,
-        to: range.to,
+        from: day,
+        to: day,
         summary: normalizeSalesSummary(summary),
         expenses,
         items: menu?.items || sales?.topMenuItems || [],
@@ -252,10 +271,12 @@ export function StatsPage() {
           </button>
         ) : null}
       />
-      {cashier ? (
-        <p className="mt-2 text-xs font-semibold text-muted">Today</p>
-      ) : (
-        <DateRange preset={range.preset} from={range.from} to={range.to} onPreset={range.choose} onFrom={range.setFrom} onTo={range.setTo} />
+      {allowed && branchId && (
+        <p className="mt-2 text-xs font-semibold text-muted">
+          {businessDate
+            ? `Business day: ${prettyDay(businessDate)}${businessHours ? ` · ${businessHours}` : ''}${shiftLabel === 'last' ? ' · last closed' : ''}`
+            : (loading ? 'Loading business day…' : 'Branch business day')}
+        </p>
       )}
       {!branchId && <p className="mt-4 text-sm text-muted">Select a branch first.</p>}
       {branchId && !allowed && <p className="mt-4 text-sm text-muted">This account cannot view reports.</p>}

@@ -159,18 +159,37 @@ export default function TopBar() {
       </nav>
 
       <div className="flex min-w-0 items-center justify-self-end gap-1.5">
-        <OfflineToggle compact />
-        <ActionPill
-          light={lightBar}
-          label="Refresh"
-          disabled={refreshing}
-          onClick={() => refreshDesk()}
-          icon={<RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />}
-        />
-        {kitchenEnabled && can('kitchen:read') && (
-          <ActionPill light={lightBar} label="Kitchen" onClick={() => navigate('/kitchen')} icon={<ChefHat size={13} />} />
-        )}
-        <ActionPill light={lightBar} label="More" onClick={() => navigate('/more')} icon={<LayoutGrid size={13} />} />
+        <div
+          className={`flex items-center gap-1 rounded-full p-1 ${
+            lightBar ? 'border border-[var(--pos-border,#e2e8f0)] bg-white/70' : 'bg-white/5'
+          }`}
+        >
+          <OfflineToggle joined />
+          <ActionPill
+            light={lightBar}
+            joined
+            label="Refresh"
+            disabled={refreshing}
+            onClick={() => refreshDesk()}
+            icon={<RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />}
+          />
+          <ActionPill
+            light={lightBar}
+            joined
+            label="More"
+            onClick={() => navigate('/more')}
+            icon={<LayoutGrid size={14} />}
+          />
+          {kitchenEnabled && can('kitchen:read') && (
+            <ActionPill
+              light={lightBar}
+              joined
+              label="Kitchen"
+              onClick={() => navigate('/kitchen')}
+              icon={<ChefHat size={14} />}
+            />
+          )}
+        </div>
 
         <div ref={profileRef} className="relative shrink-0">
           <button
@@ -260,16 +279,20 @@ export default function TopBar() {
   )
 }
 
-function ActionPill({ light, label, onClick, disabled, icon }) {
+function ActionPill({ light, label, onClick, disabled, icon, joined = false }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium disabled:opacity-60 ${
-        light
-          ? 'border border-line bg-white/80 text-ink active:bg-white'
-          : 'bg-white/8 text-white/90 hover:bg-white/12'
+      className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold disabled:opacity-60 ${
+        joined
+          ? light
+            ? 'text-ink active:bg-white'
+            : 'text-white/90 active:bg-white/10'
+          : light
+            ? 'border border-line bg-white/80 text-ink active:bg-white'
+            : 'bg-white/8 text-white/90 hover:bg-white/12'
       }`}
     >
       {icon}
