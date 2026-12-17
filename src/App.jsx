@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom'
 import { MotionConfig } from 'framer-motion'
 import { AlertCircle } from 'lucide-react'
 import { Navigate, Route, Routes } from 'react-router-dom'
-import { restaurant } from './data/catalog'
 import { branchLogoUrl, MAIN_LOGO } from './components/BranchLogo'
 import { PosProvider, usePos } from './context/PosContext'
 import { useLayout } from './layoutPref'
@@ -13,14 +12,13 @@ import HomePage from './pages/HomePage'
 import OrdersPage from './pages/OrdersPage'
 import KitchenPage from './pages/KitchenPage'
 import MorePage from './pages/MorePage'
+import LoginPage from './pages/LoginPage'
 import RidersPage from './pages/PeoplePages'
 import { CashPage, ExpensesPage, StatsPage } from './pages/DeskPages'
 import SettingsPage from './pages/SettingsPage'
 import BranchDevicesPage from './pages/BranchDevicesPage'
 import CollectPayment from './components/orders/CollectPayment'
 import BootLoader from './components/ui/BootLoader'
-import { BusySpinner } from './components/ui/ModuleLoader'
-import PasswordField from './components/ui/PasswordField'
 
 function DeskNotice({ message }) {
   const [seen, setSeen] = useState('')
@@ -96,17 +94,14 @@ function ShiftGate() {
   useEffect(() => {
     setTabIcon(branchLogoUrl(user))
   }, [user?.branch?.logoUrl, user?.branch?.logo, user?.restaurant?.logoUrl, user?.restaurant?.logo, branchId])
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const submit = async (event) => {
-    event.preventDefault()
+  const submit = async (email, password) => {
     setBusy(true)
     setError('')
     try {
-      await signIn(email.trim(), password)
+      await signIn(email, password)
     } catch (err) {
       setError(err.message || 'Sign in failed')
     } finally {
@@ -153,27 +148,7 @@ function ShiftGate() {
       </>
     )
   }
-  return (
-    <div className="grid h-dvh place-items-center bg-bg px-6">
-      <div className="w-full max-w-sm rounded-3xl bg-surface px-6 py-8 text-center shadow-card">
-        <img src="/main-logo.icon.png" alt="" className="mx-auto h-14 w-14 rounded-2xl bg-white object-contain" />
-        <p className="mt-4 text-[11px] font-bold uppercase tracking-[0.18em] text-orange-500">{restaurant.name}</p>
-        <h1 className="mt-2 font-display text-3xl leading-none">Sign in</h1>
-        <p className="mt-2 text-sm text-muted">Use your RMS account. Menu loads from the live API.</p>
-        <form onSubmit={submit} className="mt-6 space-y-3 text-left">
-          <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
-            Email
-            <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" required className="mt-1 h-12 w-full rounded-2xl border border-line bg-bg px-3 text-sm font-semibold normal-case tracking-normal text-ink outline-none" />
-          </label>
-          <PasswordField value={password} onChange={(event) => setPassword(event.target.value)} required />
-          {error && <p className="text-sm font-semibold text-red-600">{error}</p>}
-          <button type="submit" disabled={busy} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-orange-500 text-sm font-extrabold text-white disabled:opacity-60">
-            {busy ? <><BusySpinner /> Sign in</> : 'Sign in'}
-          </button>
-        </form>
-      </div>
-    </div>
-  )
+  return <LoginPage onSubmit={submit} busy={busy} error={error} />
 }
 
 function CounterPage() {
