@@ -482,7 +482,6 @@ function buildKitchenHtml(order, ctx) {
   const orderType = filled(typeLabel(order.type)) || '—'
   const when = [formatShortDate(created), formatTime(created)].filter(Boolean).join(', ')
   const detailRows = [
-    order.isEdited ? ['Ticket', 'Running Order'] : null,
     filled(order.customer) ? ['Customer', filled(order.customer)] : null,
     order.table ? ['Table', filled(order.table)] : null,
     order.waiter ? ['Waiter', filled(order.waiter)] : null,

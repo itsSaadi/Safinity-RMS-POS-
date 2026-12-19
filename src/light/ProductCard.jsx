@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { usePos } from '../context/PosContext'
-import { branchLogoUrl } from '../components/BranchLogo'
+import { MAIN_LOGO, itemFallbackLogo } from '../components/BranchLogo'
 import { money } from './money'
 
 export default function ProductCard({ product, onAdd }) {
-  const { user } = usePos()
-  const logo = branchLogoUrl(user)
+  const { user, branchId, branches } = usePos()
+  const logo = itemFallbackLogo(user, { branchId, branches })
   const [failed, setFailed] = useState(false)
+  const [logoFailed, setLogoFailed] = useState(false)
   const showImage = product.image && !failed
+  const fallbackSrc = !logoFailed && logo ? logo : MAIN_LOGO
 
   return (
     <button
@@ -25,11 +27,14 @@ export default function ProductCard({ product, onAdd }) {
             className="absolute inset-0 h-full w-full object-cover object-center"
           />
         ) : (
-          <img
-            src={logo}
-            alt=""
-            className="absolute inset-0 h-full w-full object-cover object-center"
-          />
+          <span className="absolute inset-0 grid place-items-center p-[18%]">
+            <img
+              src={fallbackSrc}
+              alt=""
+              onError={() => setLogoFailed(true)}
+              className="h-full w-full rounded-xl object-contain"
+            />
+          </span>
         )}
       </span>
       <span className="mt-2 truncate text-[12px] font-semibold leading-tight text-[#0f172a]">{product.name}</span>

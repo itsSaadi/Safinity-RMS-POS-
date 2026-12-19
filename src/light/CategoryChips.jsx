@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { LayoutGrid } from 'lucide-react'
 import { categoryCovers } from '../data/catalog'
 import { usePos } from '../context/PosContext'
@@ -21,20 +21,29 @@ function CategoryThumb({ cover, logo, selected }) {
       src={src}
       alt=""
       onError={() => setFailed(true)}
-      className="h-5 w-5 rounded-full bg-white object-cover"
+      className="h-5 w-5 rounded-full bg-[#eef3fb] object-contain p-0.5"
     />
   )
 }
 
 export default function CategoryChips({ active, onChange }) {
-  const { categories, user } = usePos()
-  const logo = branchLogoUrl(user)
+  const { categories, products, user, branchId, branches } = usePos()
+  const logo = branchLogoUrl(user, { branchId, branches })
+  const counts = useMemo(() => {
+    const map = new Map()
+    for (const product of products) {
+      const key = String(product.category)
+      map.set(key, (map.get(key) || 0) + 1)
+    }
+    return map
+  }, [products])
 
   return (
     <div className="no-scrollbar flex gap-1.5 overflow-x-auto py-0.5">
       {categories.map((category) => {
         const selected = active === category.id
         const cover = category.image || categoryCovers[category.id]
+        const count = category.id === 'all' ? products.length : (counts.get(String(category.id)) || 0)
         return (
           <button
             key={category.id}
@@ -50,6 +59,13 @@ export default function CategoryChips({ active, onChange }) {
               <CategoryThumb cover={cover} logo={logo} selected={selected} />
             )}
             {category.name}
+            <span
+              className={`grid h-5 min-w-5 place-items-center rounded-full px-1 text-[10px] font-bold tabular-nums ${
+                selected ? 'bg-white text-[var(--pos-dark)]' : 'bg-[var(--pos-dark)] text-white'
+              }`}
+            >
+              {count}
+            </span>
           </button>
         )
       })}

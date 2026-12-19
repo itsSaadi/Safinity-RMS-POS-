@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { motion } from 'framer-motion'
-import { restaurant } from '../data/catalog'
 import { BusySpinner } from '../components/ui/ModuleLoader'
 import PasswordField from '../components/ui/PasswordField'
 
@@ -28,7 +27,7 @@ const SHOTS = [
     },
   },
   {
-    src: '/login/pos-home.jpg',
+    src: '/login/pos-counter.jpg',
     alt: 'POS counter',
     style: {
       top: '38%',
@@ -100,22 +99,21 @@ export default function LoginPage({ onSubmit, busy, error }) {
           >
             <div className="mb-8 flex items-center gap-3 lg:hidden">
               <div className="relative h-20 w-full overflow-hidden rounded-2xl border border-white/80 bg-white/50 shadow-[0_12px_30px_-16px_rgba(15,23,42,0.35)]">
-                <img src="/login/pos-home.jpg" alt="" className="h-full w-full object-cover object-top" />
+                <img src="/login/pos-counter.jpg" alt="" className="h-full w-full object-cover object-top" />
               </div>
             </div>
 
             <div className="rounded-[28px] border border-white/70 bg-white/85 p-7 shadow-[0_20px_50px_-24px_rgba(15,23,42,0.35)] backdrop-blur-md sm:p-8">
-              <img
-                src="/main-logo.icon.png"
-                alt=""
-                className="h-12 w-12 rounded-2xl border border-[#e2e8f0] bg-white object-contain p-1"
-              />
-              <p className="mt-5 font-sans text-3xl font-bold leading-tight text-[#0f172a] sm:text-4xl">
-                {restaurant.name}
-              </p>
-              <p className="mt-2 font-sans text-sm text-[#64748b]">Sign in to continue</p>
+              <div className="flex justify-center">
+                <img
+                  src="/main-logo.ribbon.png"
+                  alt="Safinity"
+                  className="h-20 w-auto object-contain sm:h-24"
+                />
+              </div>
+              <p className="mt-5 text-center font-sans text-sm text-[#64748b]">Sign in to continue</p>
 
-              <form onSubmit={handleSubmit} className="mt-7 space-y-3.5">
+              <form onSubmit={handleSubmit} className="mt-6 space-y-3.5">
                 <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-[#64748b]">
                   Email
                   <input

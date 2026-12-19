@@ -23,10 +23,6 @@ function CollectForm({ orderId }) {
   const [method, setMethod] = useState(methods[0]?.kind || 'cash')
   const [paymentTypeId, setPaymentTypeId] = useState(methods[0]?.id || '')
   const [received, setReceived] = useState(String(due))
-  const [cashPart, setCashPart] = useState('')
-  const [cardPart, setCardPart] = useState('')
-  const [wallet, setWallet] = useState('')
-  const [creditName, setCreditName] = useState(order?.customer || '')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const suggestions = useMemo(() => cashSuggestions(due), [due])
@@ -38,34 +34,12 @@ function CollectForm({ orderId }) {
   if (!order) return null
 
   const receivedNum = Number(received) || 0
-  const cashNum = Number(cashPart) || 0
-  const cardNum = Number(cardPart) || 0
   const change = method === 'cash' ? Math.max(0, receivedNum - due) : 0
 
   const charge = async () => {
     if (busy) return
     if (method === 'cash' && receivedNum < due) {
       setError('Amount received is less than the balance')
-      return
-    }
-    if (method === 'easypaisa' || method === 'jazzcash') {
-      const selected = methods.find((item) => item.id === paymentTypeId) || methods.find((item) => item.kind === method)
-      const numbers = selected?.walletNumbers || []
-      if (!numbers.length) {
-        setError('Add wallet numbers on this payment type in admin')
-        return
-      }
-      if (!wallet.trim()) {
-        setError('Select the wallet number')
-        return
-      }
-    }
-    if (method === 'mixed' && cashNum + cardNum !== due) {
-      setError('Cash and card must add up to the balance')
-      return
-    }
-    if (method === 'credit' && !creditName.trim()) {
-      setError('Add the account name for credit')
       return
     }
     let preview = null
@@ -83,12 +57,10 @@ function CollectForm({ orderId }) {
       await settleOrder(order.id, {
         method,
         paymentTypeId,
-        received: method === 'credit' ? receivedNum : method === 'cash' ? receivedNum : due,
+        received: method === 'cash' ? receivedNum : method === 'credit' ? 0 : due,
         change: method === 'cash' ? change : 0,
-        cashAmount: method === 'cash' ? due : method === 'mixed' ? cashNum : method === 'credit' ? Math.min(receivedNum, due) : 0,
-        cardAmount: method === 'card' ? due : method === 'mixed' ? cardNum : 0,
-        wallet: (method === 'easypaisa' || method === 'jazzcash') ? wallet.trim() : undefined,
-        notes: (method === 'easypaisa' || method === 'jazzcash') ? wallet.trim() || undefined : undefined,
+        cashAmount: method === 'cash' ? due : 0,
+        cardAmount: method === 'card' ? due : 0,
       })
       navigate('/orders')
     } catch (err) {
@@ -124,7 +96,6 @@ function CollectForm({ orderId }) {
                 onClick={() => {
                   setMethod(item.kind)
                   setPaymentTypeId(item.id)
-                  setWallet(item.walletNumbers?.[0] || '')
                   setError('')
                 }}
                 className={`h-12 rounded-2xl text-sm font-bold ${method === item.kind ? 'bg-[#16a34a] text-white' : 'bg-soft'}`}
@@ -133,46 +104,18 @@ function CollectForm({ orderId }) {
               </button>
             ))}
           </div>
-          {(method === 'cash' || method === 'credit') && (
+          {method === 'cash' && (
             <>
-              <Field label={method === 'cash' ? 'Amount received' : 'Amount received now'} value={received} onChange={(next) => setReceived(numericText(next))} />
-              {method === 'cash' && (
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={() => setReceived(String(due))} className="h-10 rounded-full bg-soft px-3 text-xs font-bold">Exact</button>
-                  {suggestions.map((amount) => (
-                    <button key={amount} type="button" onClick={() => setReceived(String(amount))} className="h-10 rounded-full bg-soft px-3 text-xs font-bold">{pkr(amount)}</button>
-                  ))}
-                </div>
-              )}
-              {method === 'cash' && <p className="text-sm text-muted">Change {pkr(change)}</p>}
+              <Field label="Cash received" value={received} onChange={(next) => setReceived(numericText(next))} />
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => setReceived(String(due))} className="h-10 rounded-full bg-soft px-3 text-xs font-bold">Exact</button>
+                {suggestions.map((amount) => (
+                  <button key={amount} type="button" onClick={() => setReceived(String(amount))} className="h-10 rounded-full bg-soft px-3 text-xs font-bold">{pkr(amount)}</button>
+                ))}
+              </div>
+              <p className="text-sm text-muted">Change {pkr(change)}</p>
             </>
           )}
-          {method === 'mixed' && (
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="Cash" value={cashPart} onChange={(next) => setCashPart(numericText(next))} />
-              <Field label="Card" value={cardPart} onChange={(next) => setCardPart(numericText(next))} />
-            </div>
-          )}
-          {(method === 'easypaisa' || method === 'jazzcash') && (
-            <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
-              Wallet number
-              {((methods.find((item) => item.id === paymentTypeId) || methods.find((item) => item.kind === method))?.walletNumbers || []).length ? (
-                <select
-                  value={wallet}
-                  onChange={(event) => setWallet(event.target.value)}
-                  className="mt-1 h-11 w-full rounded-2xl border border-line bg-bg px-3 text-sm font-semibold normal-case tracking-normal text-ink outline-none focus:border-orange-400"
-                >
-                  <option value="">Select number</option>
-                  {((methods.find((item) => item.id === paymentTypeId) || methods.find((item) => item.kind === method))?.walletNumbers || []).map((number) => (
-                    <option key={number} value={number}>{number}</option>
-                  ))}
-                </select>
-              ) : (
-                <p className="mt-1 text-xs font-semibold normal-case tracking-normal text-red-500">No numbers set in admin for this payment type</p>
-              )}
-            </label>
-          )}
-          {method === 'credit' && <Field label="Account name" value={creditName} onChange={setCreditName} />}
           {error && <p className="text-sm font-bold text-red-500">{error}</p>}
         </div>
         <div className="flex justify-end gap-2 border-t border-line px-5 py-4">

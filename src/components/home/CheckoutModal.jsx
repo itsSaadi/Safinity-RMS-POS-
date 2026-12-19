@@ -31,24 +31,14 @@ export default function CheckoutModal({ onClose }) {
     { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 },
   )
   const [received, setReceived] = useState(String(totals.total))
-  const [cashPart, setCashPart] = useState('')
-  const [cardPart, setCardPart] = useState('')
-  const [wallet, setWallet] = useState('')
-  const [creditName, setCreditName] = useState(cart.customer)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
   const receivedNum = Number(received) || 0
-  const cashNum = Number(cashPart) || 0
-  const cardNum = Number(cardPart) || 0
 
   const change = method === 'cash' ? Math.max(0, receivedNum - totals.total) : 0
   const suggestions = useMemo(() => cashSuggestions(totals.total), [totals.total])
-  const balance = useMemo(() => {
-    if (method === 'credit') return Math.max(0, totals.total - receivedNum)
-    if (method === 'cash') return Math.max(0, totals.total - receivedNum)
-    return 0
-  }, [method, receivedNum, totals.total])
+  const balance = method === 'cash' ? Math.max(0, totals.total - receivedNum) : 0
 
   const charge = async () => {
     if (busy) return
@@ -67,36 +57,16 @@ export default function CheckoutModal({ onClose }) {
     const activePayment = paymentTypes.find((item) => item.id === paymentTypeId)
       || paymentTypes.find((item) => item.kind === method)
       || selectedPayment
-    if (method === 'easypaisa' || method === 'jazzcash') {
-      const numbers = activePayment?.walletNumbers || []
-      if (!numbers.length) {
-        setError('Add wallet numbers on this payment type in admin')
-        return
-      }
-      if (!wallet.trim()) {
-        setError('Select the wallet number')
-        return
-      }
-    }
-    if (method === 'mixed' && cashNum + cardNum !== totals.total) {
-      setError('Cash and card must add up to the total')
-      return
-    }
-    if (method === 'credit' && !creditName.trim()) {
-      setError('Add the account name for credit')
-      return
-    }
     const payment = {
       method,
       paymentTypeId: activePayment?.id || paymentTypeId,
       taxPercent: totals.taxPercent,
-      status: method === 'credit' ? (receivedNum > 0 && receivedNum < totals.total ? 'partial' : receivedNum >= totals.total ? 'paid' : 'credit') : 'paid',
-      received: method === 'mixed' ? totals.total : method === 'cash' || method === 'credit' ? receivedNum : totals.total,
+      status: method === 'credit' ? 'credit' : 'paid',
+      received: method === 'cash' ? receivedNum : method === 'credit' ? 0 : totals.total,
       change,
-      cashAmount: method === 'cash' ? totals.total : method === 'mixed' ? cashNum : method === 'credit' ? Math.min(receivedNum, totals.total) : 0,
-      cardAmount: method === 'card' ? totals.total : method === 'mixed' ? cardNum : 0,
-      balance: method === 'credit' ? Math.max(0, totals.total - receivedNum) : 0,
-      wallet: (method === 'easypaisa' || method === 'jazzcash') ? wallet.trim() : undefined,
+      cashAmount: method === 'cash' ? totals.total : 0,
+      cardAmount: method === 'card' ? totals.total : 0,
+      balance: method === 'credit' ? totals.total : 0,
     }
     const wasEditing = editing
     const printCtx = {
@@ -168,7 +138,6 @@ export default function CheckoutModal({ onClose }) {
                 setMethod(item.kind)
                 setPaymentTypeId(item.id)
                 updateCart({ paymentTypeId: item.id })
-                setWallet(item.walletNumbers?.[0] || '')
                 setError('')
               }}
               className={`flex flex-col items-start justify-between gap-1 rounded-xl border px-2 py-2 text-left ${paymentTypeId === item.id || method === item.kind ? 'border-[#16a34a] bg-[#16a34a] text-white' : 'border-line'}`}
@@ -179,49 +148,21 @@ export default function CheckoutModal({ onClose }) {
           ))}
         </div>
         <div className="mt-2.5 space-y-2">
-          {(method === 'cash' || method === 'credit') && (
+          {method === 'cash' && (
             <>
-              <Field label={method === 'cash' ? 'Amount received' : 'Amount received now'} value={received} onChange={(next) => setReceived(numericText(next))} />
-              {method === 'cash' && (
-                <div className="flex flex-wrap gap-1.5">
-                  <button type="button" onClick={() => setReceived(String(totals.total))} className="rounded-lg bg-soft px-2 py-1 text-[11px] font-bold">Exact</button>
-                  {suggestions.map((amount) => (
-                    <button key={amount} type="button" onClick={() => setReceived(String(amount))} className="rounded-lg bg-soft px-2 py-1 text-[11px] font-bold">{pkr(amount)}</button>
-                  ))}
-                </div>
-              )}
+              <Field label="Cash received" value={received} onChange={(next) => setReceived(numericText(next))} />
+              <div className="flex flex-wrap gap-1.5">
+                <button type="button" onClick={() => setReceived(String(totals.total))} className="rounded-lg bg-soft px-2 py-1 text-[11px] font-bold">Exact</button>
+                {suggestions.map((amount) => (
+                  <button key={amount} type="button" onClick={() => setReceived(String(amount))} className="rounded-lg bg-soft px-2 py-1 text-[11px] font-bold">{pkr(amount)}</button>
+                ))}
+              </div>
             </>
           )}
-          {method === 'mixed' && (
-            <div className="grid grid-cols-2 gap-1.5">
-              <Field label="Cash" value={cashPart} onChange={(next) => setCashPart(numericText(next))} />
-              <Field label="Card" value={cardPart} onChange={(next) => setCardPart(numericText(next))} />
-            </div>
-          )}
-          {(method === 'easypaisa' || method === 'jazzcash') && (
-            <label className="block text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
-              Wallet number
-              {(activePayment?.walletNumbers || []).length ? (
-                <select
-                  value={wallet}
-                  onChange={(event) => setWallet(event.target.value)}
-                  className="mt-1 h-11 w-full rounded-2xl border border-line bg-bg px-3 text-sm font-semibold normal-case tracking-normal text-ink outline-none focus:border-orange-400"
-                >
-                  <option value="">Select number</option>
-                  {(activePayment.walletNumbers || []).map((number) => (
-                    <option key={number} value={number}>{number}</option>
-                  ))}
-                </select>
-              ) : (
-                <p className="mt-1 text-xs font-semibold normal-case tracking-normal text-red-500">No numbers set in admin for this payment type</p>
-              )}
-            </label>
-          )}
-          {method === 'credit' && <Field label="Account name" value={creditName} onChange={setCreditName} />}
         </div>
         <div className="mt-2.5 grid grid-cols-3 gap-1.5 rounded-xl bg-soft px-2 py-2 text-center">
-          <Stat label="Received" value={pkr(method === 'mixed' ? cashNum + cardNum : method === 'card' || method === 'easypaisa' || method === 'jazzcash' ? totals.total : receivedNum)} />
-          <Stat label="Balance" value={pkr(method === 'credit' ? balance : method === 'cash' ? Math.max(0, totals.total - receivedNum) : 0)} />
+          <Stat label="Received" value={pkr(method === 'cash' ? receivedNum : method === 'credit' ? 0 : totals.total)} />
+          <Stat label="Balance" value={pkr(method === 'credit' ? totals.total : balance)} />
           <Stat label="Change" value={pkr(change)} />
         </div>
         {error && <p className="mt-2 text-xs font-bold text-red-500">{error}</p>}

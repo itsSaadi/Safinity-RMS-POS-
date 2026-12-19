@@ -2,13 +2,15 @@ import { motion } from 'framer-motion'
 import { useState } from 'react'
 import { usePos } from '../../context/PosContext'
 import { pkr } from '../../utils/format'
-import { branchLogoUrl } from '../BranchLogo'
+import { MAIN_LOGO, itemFallbackLogo } from '../BranchLogo'
 
 export default function ProductCard({ product, onOpen }) {
-  const { user } = usePos()
-  const logo = branchLogoUrl(user)
+  const { user, branchId, branches } = usePos()
+  const logo = itemFallbackLogo(user, { branchId, branches })
   const [failed, setFailed] = useState(false)
+  const [logoFailed, setLogoFailed] = useState(false)
   const showImage = product.image && !failed
+  const fallbackSrc = !logoFailed && logo ? logo : MAIN_LOGO
 
   return (
     <motion.article
@@ -32,11 +34,14 @@ export default function ProductCard({ product, onOpen }) {
               className="absolute inset-0 h-full w-full object-cover object-center"
             />
           ) : (
-            <img
-              src={logo}
-              alt=""
-              className="absolute inset-0 h-full w-full object-cover object-center"
-            />
+            <span className="absolute inset-0 grid place-items-center p-[18%]">
+              <img
+                src={fallbackSrc}
+                alt=""
+                onError={() => setLogoFailed(true)}
+                className="h-full w-full rounded-xl object-contain"
+              />
+            </span>
           )}
           {!product.available && (
             <span className="absolute left-1.5 top-1.5 rounded-full bg-ink/80 px-1.5 py-0.5 text-[9px] font-bold text-white">

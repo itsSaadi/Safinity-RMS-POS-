@@ -125,7 +125,7 @@ export default function TopBar() {
       }`}
     >
       <div className="flex min-w-0 items-center gap-1.5">
-        <BranchLogo size={36} className={`rounded-xl ${lightBar ? 'border border-[#d9e4f5] p-0.5' : ''}`} />
+        <BranchLogo size={36} className="rounded-xl" />
         <BranchHours size="dense" />
         <BrandColorPicker />
       </div>

@@ -92,7 +92,7 @@ export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) 
   return (
     <header className="relative z-40 grid shrink-0 grid-cols-[auto_1fr_auto] items-center gap-2 px-3 py-2">
       <div className="flex min-w-0 items-center gap-1.5">
-        <BranchLogo size={36} className="rounded-xl border border-[#d9e4f5] p-0.5" />
+        <BranchLogo size={36} className="rounded-xl" />
         <BranchHours size="dense" />
         <BrandColorPicker />
       </div>

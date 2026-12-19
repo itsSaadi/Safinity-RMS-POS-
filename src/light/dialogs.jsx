@@ -854,14 +854,8 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
       || payNowMethods.find((item) => item.kind === method))
   const totals = summarize(cart, resolveTaxPercent(selectedPayment, { cashTaxPercent, cardTaxPercent, method }), taxInclusive, { serviceFee, deliveryFee, hasTiers: deliveryCharges.length > 0 })
   const [received, setReceived] = useState(String(totals.total))
-  const [cashPart, setCashPart] = useState('')
-  const [cardPart, setCardPart] = useState('')
-  const [wallet, setWallet] = useState('')
-  const [creditName, setCreditName] = useState(cart.customer)
   const [error, setError] = useState('')
   const receivedNum = Number(received) || 0
-  const cashNum = Number(cashPart) || 0
-  const cardNum = Number(cardPart) || 0
   const change = method === 'cash' ? Math.max(0, receivedNum - totals.total) : 0
   const suggestions = useMemo(() => cashSuggestions(totals.total), [totals.total])
 
@@ -875,7 +869,6 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
     setPaymentTypeId(item.id)
     setPayMethod(kind)
     updateCart({ paymentTypeId: item.id })
-    setWallet(item.walletNumbers?.[0] || '')
     setError('')
   }
 
@@ -904,41 +897,17 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
       setError('Amount received is less than the total')
       return
     }
-    if (method === 'easypaisa' || method === 'jazzcash') {
-      const numbers = selectedPayment?.walletNumbers || []
-      if (!numbers.length) {
-        setError('Add wallet numbers on this payment type in admin')
-        return
-      }
-      if (!wallet.trim()) {
-        setError('Select the wallet number')
-        return
-      }
-    }
-    if (method === 'mixed' && cashNum + cardNum !== totals.total) {
-      setError('Cash and card must add up to the total')
-      return
-    }
-    if (method === 'credit' && !creditName.trim()) {
-      setError('Add the account name for credit')
-      return
-    }
     const payment = {
       method,
       paymentTypeId: selectedPayment?.id || paymentTypeId,
       taxPercent: totals.taxPercent,
       tax: totals.tax,
-      status: method === 'later'
-        ? 'unpaid'
-        : method === 'credit'
-          ? (receivedNum > 0 && receivedNum < totals.total ? 'partial' : receivedNum >= totals.total ? 'paid' : 'credit')
-          : 'paid',
-      received: method === 'later' ? 0 : method === 'mixed' ? totals.total : method === 'cash' || method === 'credit' ? receivedNum : totals.total,
+      status: method === 'later' ? 'unpaid' : method === 'credit' ? 'credit' : 'paid',
+      received: method === 'later' ? 0 : method === 'cash' ? receivedNum : method === 'credit' ? 0 : totals.total,
       change: method === 'cash' ? Math.max(0, receivedNum - totals.total) : 0,
-      cashAmount: method === 'cash' ? totals.total : method === 'mixed' ? cashNum : method === 'credit' ? Math.min(receivedNum, totals.total) : 0,
-      cardAmount: method === 'card' ? totals.total : method === 'mixed' ? cardNum : 0,
-      balance: method === 'later' ? totals.total : method === 'credit' ? Math.max(0, totals.total - receivedNum) : 0,
-      wallet: (method === 'easypaisa' || method === 'jazzcash') ? wallet.trim() : undefined,
+      cashAmount: method === 'cash' ? totals.total : 0,
+      cardAmount: method === 'card' ? totals.total : 0,
+      balance: method === 'later' || method === 'credit' ? totals.total : 0,
     }
     const wasEditing = editing
     const printCtx = {
@@ -1033,46 +1002,18 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
               </Button>
             ))}
           </div>
-          {(method === 'cash' || method === 'credit') && (
+          {method === 'cash' && (
             <>
-              <Field compact label="Received" value={received} onChange={(next) => setReceived(numericText(next))} />
-              {method === 'cash' && (
-                <div className="flex flex-wrap gap-1.5">
-                  <Button onClick={() => setReceived(String(totals.total))} className="!h-7 !min-h-0 !rounded-lg !px-2 !text-[11px]">Exact</Button>
-                  {suggestions.map((amount) => (
-                    <Button key={amount} onClick={() => setReceived(String(amount))} className="!h-7 !min-h-0 !rounded-lg !px-2 !text-[11px]">{money(amount)}</Button>
-                  ))}
-                </div>
-              )}
-              {method === 'cash' && <p className="text-[11px] text-[var(--pos-muted)]">Change {money(change)}</p>}
+              <Field compact label="Cash received" value={received} onChange={(next) => setReceived(numericText(next))} />
+              <div className="flex flex-wrap gap-1.5">
+                <Button onClick={() => setReceived(String(totals.total))} className="!h-7 !min-h-0 !rounded-lg !px-2 !text-[11px]">Exact</Button>
+                {suggestions.map((amount) => (
+                  <Button key={amount} onClick={() => setReceived(String(amount))} className="!h-7 !min-h-0 !rounded-lg !px-2 !text-[11px]">{money(amount)}</Button>
+                ))}
+              </div>
+              <p className="text-[11px] text-[var(--pos-muted)]">Change {money(change)}</p>
             </>
           )}
-          {method === 'mixed' && (
-            <div className="grid grid-cols-2 gap-1.5">
-              <Field compact label="Cash" value={cashPart} onChange={(next) => setCashPart(numericText(next))} />
-              <Field compact label="Card" value={cardPart} onChange={(next) => setCardPart(numericText(next))} />
-            </div>
-          )}
-          {(method === 'easypaisa' || method === 'jazzcash') && (
-            <label className="block text-[11px] font-semibold text-[var(--pos-muted)]">
-              Wallet number
-              {(selectedPayment?.walletNumbers || []).length ? (
-                <select
-                  value={wallet}
-                  onChange={(event) => setWallet(event.target.value)}
-                  className="mt-0.5 h-9 w-full rounded-lg border border-[var(--pos-border)] bg-white px-2 text-xs font-semibold text-[var(--pos-text)] outline-none"
-                >
-                  <option value="">Select number</option>
-                  {selectedPayment.walletNumbers.map((number) => (
-                    <option key={number} value={number}>{number}</option>
-                  ))}
-                </select>
-              ) : (
-                <p className="mt-1 text-[11px] font-semibold text-[var(--pos-danger)]">No numbers set in admin for this payment type</p>
-              )}
-            </label>
-          )}
-          {method === 'credit' && <Field compact label="Account name" value={creditName} onChange={setCreditName} />}
           {error && <p className="text-xs font-semibold text-[var(--pos-danger)]">{error}</p>}
         </div>
       </div>

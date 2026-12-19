@@ -231,7 +231,7 @@ export function StatsPage() {
       printSalesReport({
         cashier: user?.name || 'Cashier',
         branch: branchLabel,
-        logoUrl: user?.branch?.logoUrl || user?.restaurant?.logoUrl || `${window.location.origin}/main-logo.icon.png`,
+        logoUrl: user?.branch?.logoUrl || user?.restaurant?.logoUrl || `${window.location.origin}/main-logo.ribbon.png`,
         from: day,
         to: day,
         summary: normalizeSalesSummary(summary),

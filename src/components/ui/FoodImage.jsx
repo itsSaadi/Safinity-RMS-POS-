@@ -14,7 +14,7 @@ export default function FoodImage({ src, alt, className = '', fallbackSrc = '' }
           onError={() => setFailed(true)}
         />
       ) : fallbackSrc ? (
-        <div className="grid h-full w-full place-items-center bg-white">
+        <div className="grid h-full w-full place-items-center bg-[#f1f5f9]">
           <img src={fallbackSrc} alt="" className="h-[55%] w-[55%] object-contain" />
         </div>
       ) : (
