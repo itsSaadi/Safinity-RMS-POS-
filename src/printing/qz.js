@@ -1,4 +1,5 @@
 const CONNECT_MS = 6000
+const LIST_MS = 20000
 const PRINT_MS = 7000
 
 function withTimeout(promise, ms, message) {
@@ -69,7 +70,7 @@ function withPdfPrinter(names) {
 export async function listSystemPrinters() {
   try {
     const qz = await connectQz()
-    const found = await withTimeout(qz.printers.find(), CONNECT_MS, 'Could not list printers')
+    const found = await withTimeout(qz.printers.find(), LIST_MS, 'Allow this site in the QZ Tray popup, then refresh printers')
     const names = (Array.isArray(found) ? found : [found])
       .map((name) => String(name || '').trim())
       .filter(Boolean)
@@ -78,7 +79,7 @@ export async function listSystemPrinters() {
     return {
       names: [PDF_PRINTER],
       fromDevice: false,
-      message: error?.message || 'Start QZ Tray to load the other printers on this computer',
+      message: error?.message || 'Allow this site in the QZ Tray popup, then refresh printers',
     }
   }
 }

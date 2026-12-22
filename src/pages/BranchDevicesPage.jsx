@@ -155,7 +155,9 @@ export default function BranchDevicesPage() {
     listSystemPrinters()
       .then((result) => {
         setPrinters(result.names)
-        setPrinterNote(result.fromDevice ? '' : (result.message || 'Start QZ Tray to load the other printers on this computer'))
+        setPrinterNote(result.fromDevice
+          ? ''
+          : (result.message || 'Allow this site in the QZ Tray popup, then refresh printers'))
       })
       .finally(() => setPrintersLoading(false))
   }
