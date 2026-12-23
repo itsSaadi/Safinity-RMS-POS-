@@ -15,7 +15,7 @@ function lineHtml(item, large) {
   const clean = variation && String(base).includes(`(${variation})`)
     ? String(base).replace(`(${variation})`, '').trim()
     : base
-  const name = `${esc(clean)}${variation ? ` <span class="var">(${esc(variation)})</span>` : ''}`
+  const name = `${variation ? `<span class="var">(${esc(variation)})</span> ` : ''}${esc(clean)}`
   const detail = (item.choices || []).filter(Boolean).join(', ')
   const note = item.instructions || item.notes || ''
   return `
@@ -57,7 +57,14 @@ export function kotTicketHtml({
     .kicker { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; margin-top: 4px; }
     .order { font-size: 18px; font-weight: 900; margin: 6px 0; }
     .meta { font-size: 12px; font-weight: 700; }
-    .dash { border: 0; border-top: 2px dashed #000; margin: 8px 0; }
+    .dash {
+      border: 0;
+      height: 3px;
+      margin: 8px 0;
+      background: repeating-linear-gradient(to right, #000 0 8px, #fff 8px 12px);
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
     .item { margin-top: 6px; }
     .item.small .name { font-size: 13px; }
     .item.large .name { font-size: 20px; }
@@ -81,9 +88,9 @@ export function kotTicketHtml({
       ${waiter ? `<div>Waiter ${esc(waiter)}</div>` : ''}
       ${when ? `<div>${esc(when)}</div>` : ''}
     </div>
-    <hr class="dash" />
+    <div class="dash"></div>
     ${sections || '<div class="name">No items</div>'}
-    ${notes ? `<hr class="dash" /><div class="note">Order note: ${esc(notes)}</div>` : ''}
+    ${notes ? `<div class="dash"></div><div class="note">Order note: ${esc(notes)}</div>` : ''}
   </div>
 </body>
 </html>`

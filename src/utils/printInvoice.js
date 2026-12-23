@@ -208,8 +208,8 @@ function invoiceItemName(item) {
   const clean = variation && base.includes(`(${variation})`)
     ? base.replace(`(${variation})`, '').trim()
     : base
-  const bracket = variation ? ` <span class="var">(${esc(variation)})</span>` : ''
-  return `${esc(clean)}${bracket}`
+  const bracket = variation ? `<span class="var">(${esc(variation)})</span> ` : ''
+  return `${bracket}${esc(clean)}`
 }
 
 function itemLinesHtml(order, { showPrice }) {
@@ -329,7 +329,7 @@ function unpaidPayHtml(order, ctx) {
   const cashRate = Math.max(0, Number(ctx.cashTaxPercent ?? branch.cashTaxPercent) || 0)
   const cardRate = Math.max(0, Number(ctx.cardTaxPercent ?? branch.cardTaxPercent) || 0)
   if (!cashRate && !cardRate) return ''
-  return `<hr class="dash" /><div class="pay-split">${payColumn('CASH', cashRate, methodBill(order, cashRate))}<div class="pay-rule"></div>${payColumn('CARD', cardRate, methodBill(order, cardRate))}</div>`
+  return `<div class="dash"></div><div class="pay-split">${payColumn('CASH', cashRate, methodBill(order, cashRate))}<div class="pay-rule"></div>${payColumn('CARD', cardRate, methodBill(order, cardRate))}</div>`
 }
 
 function shell(title, body, options = {}) {
@@ -362,8 +362,11 @@ function shell(title, body, options = {}) {
     .shop-name { font-size: 18px; font-weight: 800; margin: 4px 0; }
     .dash {
       border: 0;
-      border-top: 2px dashed #000;
+      height: 3px;
       margin: 10px 0;
+      background: repeating-linear-gradient(to right, #000 0 8px, #fff 8px 12px);
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
     }
     .facts { margin-top: 2px; }
     .fact {
@@ -428,10 +431,16 @@ function shell(title, body, options = {}) {
     .footer { text-align: center; color: #000; font-size: 11px; font-weight: 700; }
     .pay-split { display: flex; align-items: stretch; gap: 8px; margin: 4px 0; color: #000; font-weight: 700; }
     .pay-col { flex: 1; }
-    .pay-rule { width: 0; border-left: 2px dashed #000; }
+    .pay-rule {
+      width: 3px;
+      align-self: stretch;
+      background: repeating-linear-gradient(to bottom, #000 0 8px, #fff 8px 12px);
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
     .pay-head { font-weight: 800; margin-bottom: 2px; }
     @media print {
-      body { margin: 0; }
+      body { margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       .ticket { width: 80mm; }
     }
   </style>
@@ -456,14 +465,14 @@ function buildCustomerHtml(order, ctx, options) {
       <div class="title">Customer Invoice</div>
     </div>
     ${metaHtml(order, ctx.user, { runningOrder: false })}
-    <hr class="dash" />
+    <div class="dash"></div>
     <div class="order-no">Order No ${esc(orderLabel(order))}</div>
-    <hr class="dash" />
+    <div class="dash"></div>
     ${itemLinesHtml(order, { showPrice: true })}
-    <hr class="dash" />
+    <div class="dash"></div>
     ${totalsHtml(order)}
     ${unpaidPayHtml(order, ctx)}
-    <hr class="dash" />
+    <div class="dash"></div>
     <div class="status">${paid ? 'PAID' : 'UNPAID'}</div>
     <div class="footer">
       <div>Powered By Safinity Solutions 😉</div>
@@ -489,13 +498,13 @@ function buildProvisionHtml(order, ctx) {
       <div class="title">Provision Invoice</div>
     </div>
     ${metaHtml(order, ctx.user)}
-    <hr class="dash" />
+    <div class="dash"></div>
     <div class="order-no">Order No ${esc(orderLabel(order))}</div>
-    <hr class="dash" />
+    <div class="dash"></div>
     ${itemLinesHtml(order, { showPrice: true })}
-    <hr class="dash" />
+    <div class="dash"></div>
     ${totalsHtml(order)}
-    <hr class="dash" />
+    <div class="dash"></div>
     <div class="status">${paid ? 'PAID' : 'UNPAID'}</div>
     ${order.isEdited ? '<div class="status" style="font-size:16px;margin-top:0;">RUNNING ORDER</div>' : ''}
     <div class="footer">
@@ -561,11 +570,11 @@ function buildKitchenHtml(order, ctx) {
       <div class="order-no" style="margin-top:6px;">${esc(orderLabel(order))}</div>
       ${order.isEdited ? '<div class="status" style="font-size:14px;margin:6px 0 0;">RUNNING ORDER</div>' : ''}
     </div>
-    <hr class="dash" />
+    <div class="dash"></div>
     <div class="facts">
       ${detailRows.map(([label, value, wrap]) => `<div class="fact"><span class="label">${esc(label)}</span><span class="val${wrap ? ' wrap' : ''}">${esc(value)}</span></div>`).join('')}
     </div>
-    <hr class="dash" />
+    <div class="dash"></div>
     ${items || '<div class="name">No items</div>'}
   `)
 }

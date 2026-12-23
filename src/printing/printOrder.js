@@ -56,20 +56,25 @@ export function armPlacePrintWindows(user, { kitchen = true } = {}) {
   return { customer, kitchen: kitchenWin }
 }
 
+function withCategory(item, productById) {
+  if (item?.categoryId) return item
+  const product = productById(item?.productId)
+  if (!product?.category) return item
+  return {
+    ...item,
+    categoryId: String(product.category),
+    categoryName: item.categoryName || product.categoryName || '',
+  }
+}
+
 function withCategories(order, productById) {
   if (typeof productById !== 'function') return order
   return {
     ...order,
-    items: (order.items || []).map((item) => {
-      if (item.categoryId) return item
-      const product = productById(item.productId)
-      if (!product?.category) return item
-      return {
-        ...item,
-        categoryId: String(product.category),
-        categoryName: item.categoryName || product.categoryName || '',
-      }
-    }),
+    items: (order.items || []).map((item) => withCategory(item, productById)),
+    kitchenItems: Array.isArray(order.kitchenItems)
+      ? order.kitchenItems.map((item) => withCategory(item, productById))
+      : order.kitchenItems,
   }
 }
 
@@ -125,13 +130,16 @@ async function printWithQz(order, settings, ctx) {
 
   const jobs = []
   const notes = []
-  if (device.customerReceiptPrinter) {
-    jobs.push({
-      printer: device.customerReceiptPrinter,
-      html: customerReceiptHtml(order, ctx),
-    })
-  } else {
-    notes.push('No customer receipt printer')
+  const wantCustomer = ctx.printSlips !== 'kitchen'
+  if (wantCustomer) {
+    if (device.customerReceiptPrinter) {
+      jobs.push({
+        printer: device.customerReceiptPrinter,
+        html: customerReceiptHtml(order, ctx),
+      })
+    } else {
+      notes.push('No customer receipt printer')
+    }
   }
 
   // Kitchen slip prints on place/complete even when the kitchen board is off.
@@ -158,7 +166,7 @@ async function printWithQz(order, settings, ctx) {
     }
   }
 
-  if (settings.stickerPrinting) {
+  if (settings.stickerPrinting && wantCustomer) {
     const stickerPrinter = device.customerReceiptPrinter || device.masterKotPrinter
     if (!stickerPrinter) notes.push('No printer for stickers')
     else {
@@ -190,7 +198,7 @@ export function printPlacedOrder(order, ctx = {}) {
   const kitchenTarget = consumeArmedKitchenWindow()
   const detailed = withCategories(order, ctx.productById)
   const settings = settingsFromUser(ctx.user)
-  const printSlips = ctx.printSlips === 'customer' ? 'customer' : 'both'
+  const printSlips = ctx.printSlips === 'customer' || ctx.printSlips === 'kitchen' ? ctx.printSlips : 'both'
   const run = (async () => {
     if (!settings.useQzTray) {
       if (printSlips === 'customer' || printSlips === 'both') {
@@ -198,16 +206,21 @@ export function printPlacedOrder(order, ctx = {}) {
       } else {
         customerTarget?.close()
       }
-      if (printSlips === 'both') {
-        // Stagger KOT so it does not fight the customer print dialog / leave a stuck prep tab.
-        window.setTimeout(() => {
+      if (printSlips === 'kitchen' || printSlips === 'both') {
+        const printKitchen = () => {
           try {
             printInvoice('kitchen', detailed, ctx, kitchenTarget || undefined)
           } catch (error) {
             try { kitchenTarget?.close() } catch { /* ignore */ }
             console.warn('[print] kitchen', error)
           }
-        }, 450)
+        }
+        if (printSlips === 'both') {
+          // Stagger KOT so it does not fight the customer print dialog / leave a stuck prep tab.
+          window.setTimeout(printKitchen, 450)
+        } else {
+          printKitchen()
+        }
       } else {
         kitchenTarget?.close()
       }

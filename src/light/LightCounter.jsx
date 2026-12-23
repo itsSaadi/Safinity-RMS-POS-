@@ -3,7 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import { channelFromOrderCode } from '../api'
 import { usePos } from '../context/PosContext'
 import { OfflineBar } from '../components/OfflineToggle'
-import { kitchenAdditions, preparePrintWindow, printInvoice } from '../utils/printInvoice'
+import { kitchenAdditions, preparePrintWindow } from '../utils/printInvoice'
+import { armKitchenPrintWindow, printPlacedOrder } from '../printing/printOrder'
+import { usesQzTray } from '../printing/printSettings'
 import { BranchClosed, useBranchGate } from '../components/BranchHours'
 import OpenShiftCard from '../components/OpenShiftCard'
 import ModuleLoader from '../components/ui/ModuleLoader'
@@ -18,7 +20,7 @@ import TopBar from './TopBar'
 
 export default function LightCounter() {
   const navigate = useNavigate()
-  const { products, productById, addLine, updateLine, setQty, removeLine, toast, cart, cancelEditOrder, menuLoading, placeOrder, user, branchLabel, shiftRequired, currentShift, editingOrder, tables, kitchenEnabled } = usePos()
+  const { products, productById, addLine, updateLine, setQty, removeLine, toast, cart, cancelEditOrder, menuLoading, placeOrder, user, branchLabel, branchId, shiftRequired, currentShift, editingOrder, tables, kitchenEnabled } = usePos()
   const openingOrder = useRef(false)
   const [category, setCategory] = useState('all')
   const [query, setQuery] = useState('')
@@ -149,7 +151,10 @@ export default function LightCounter() {
               branchLabel,
               restaurant: user?.restaurant || {},
               productById,
+              toast,
+              branchId: branchId || user?.branch?.id,
               kitchenEnabled,
+              printSlips: 'kitchen',
             }
             const selectedTable = tables.find((table) => table.id === cart.tableId)
             const cartLines = cart.lines.map((line) => ({ ...line }))
@@ -157,10 +162,12 @@ export default function LightCounter() {
             // Capture before save — edit open-order prints only newly added / changed lines.
             const kitchenItems = editing ? kitchenAdditions(cartLines) : cartLines
             const printKitchen = kitchenItems.length > 0
+            const qz = usesQzTray(user)
             let kitchenWin = null
-            if (printKitchen) {
+            if (printKitchen && !qz) {
               try {
                 kitchenWin = preparePrintWindow()
+                armKitchenPrintWindow(kitchenWin)
               } catch (error) {
                 toast(error.message || 'Allow pop-ups to print invoices', 'bad')
                 return
@@ -181,11 +188,9 @@ export default function LightCounter() {
                   table: order.table || selectedTable?.label || '',
                   waiter: order.waiter || cart.waiter,
                   notes: order.notes || cart.notes,
-                }
-                printInvoice('kitchen', {
-                  ...ticket,
                   kitchenItems,
-                }, printCtx, kitchenWin)
+                }
+                void printPlacedOrder(ticket, printCtx)
               }
               resetTicketUi()
             } catch (error) {

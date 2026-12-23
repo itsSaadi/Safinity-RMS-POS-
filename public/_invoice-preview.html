@@ -1,0 +1,174 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Customer Invoice 1042</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Montserrat, "Segoe UI", system-ui, sans-serif;
+      color: #111;
+      background: #fff;
+    }
+    .ticket {
+      width: 80mm;
+      max-width: 100%;
+      margin: 0 auto;
+      padding: 10px 12px 16px;
+      font-size: 12px;
+      line-height: 1.35;
+    }
+    .center { text-align: center; }
+    .muted { color: #111; font-weight: 600; }
+    .title { font-size: 16px; font-weight: 800; margin: 8px 0 10px; color: #000; }
+    .shop-name { font-size: 18px; font-weight: 800; margin: 4px 0; }
+    .dash {
+      border: 0;
+      height: 3px;
+      margin: 10px 0;
+      background: repeating-linear-gradient(to right, #000 0 8px, #fff 8px 12px);
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .facts { margin-top: 2px; }
+    .fact {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      margin: 1px 0;
+    }
+    .label { color: #000; font-weight: 700; white-space: nowrap; }
+    .val { font-weight: 600; text-align: right; white-space: nowrap; }
+    .val.wrap { white-space: normal; max-width: 62%; }
+    .phones {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1px;
+      margin-top: 2px;
+      font-weight: 600;
+      line-height: 1.35;
+    }
+    .tax { margin-top: 2px; font-size: 11px; font-weight: 600; line-height: 1.35; }
+    .order-no { text-align: center; font-weight: 800; font-size: 14px; margin: 4px 0 0; }
+    table.lines { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    table.lines col.amt-col { width: 118px; }
+    table.lines th, table.lines td { vertical-align: top; padding: 0; }
+    table.lines th { font-weight: 800; font-size: 10px; text-align: left; padding-bottom: 6px; color: #000; }
+    table.lines td { padding-bottom: 5px; }
+    table.lines th.amt, table.lines td.amt { text-align: right; white-space: nowrap; }
+    table.lines .qty { display: inline-block; width: 22px; text-align: right; font-weight: 600; font-size: 10px; }
+    table.lines .price { display: inline-block; width: 78px; text-align: right; font-weight: 600; font-size: 10px; }
+    table.lines .name { font-weight: 600; font-size: 10px; text-transform: uppercase; }
+    table.lines .var { font-size: 8px; font-weight: 600; text-transform: none; }
+    .name { font-weight: 500; font-size: 11px; text-transform: uppercase; }
+    .var { font-size: 9px; font-weight: 600; text-transform: none; }
+    .sub, .note { color: #111; font-size: 9px; font-weight: 600; }
+    table.lines .sub, table.lines .note { font-size: 9px; }
+    .trow {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 3px 0;
+    }
+    .trow.total { font-weight: 800; font-size: 14px; margin-top: 6px; }
+    .status {
+      text-align: center;
+      font-size: 22px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      margin: 12px 0 8px;
+      text-transform: uppercase;
+    }
+    .logo {
+      display: block;
+      height: 86px;
+      width: auto;
+      max-width: 88%;
+      object-fit: contain;
+      margin: 0 auto 8px;
+      filter: grayscale(1) contrast(1.55) brightness(0.62);
+    }
+    .footer { text-align: center; color: #000; font-size: 11px; font-weight: 700; }
+    .pay-split { display: flex; align-items: stretch; gap: 8px; margin: 4px 0; color: #000; font-weight: 700; }
+    .pay-col { flex: 1; }
+    .pay-rule {
+      width: 3px;
+      align-self: stretch;
+      background: repeating-linear-gradient(to bottom, #000 0 8px, #fff 8px 12px);
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .pay-head { font-weight: 800; margin-bottom: 2px; }
+    @media print {
+      body { margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .ticket { width: 80mm; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ticket">
+    <div class="center">
+      <img class="logo" src="/main-logo.ribbon.png" alt="" onerror="this.onerror=null;this.src='/main-logo.ribbon.png'" />
+      <div class="shop-name">Test Branch</div>
+      <div class="muted">Test Branch</div>
+      
+      
+      <div class="title">Customer Invoice</div>
+    </div>
+    <div class="facts"><div class="fact"><span class="label">Order Type</span><span class="val">Take Away</span></div><div class="fact"><span class="label">Date / Time</span><span class="val">24/12/2026 · 3:43 am</span></div><div class="fact"><span class="label">Payment Type</span><span class="val">Cash</span></div></div>
+    <div class="dash"></div>
+    <div class="order-no">Order No 1042</div>
+    <div class="dash"></div>
+    
+    <table class="lines">
+      <colgroup>
+        <col />
+        <col class="amt-col" />
+      </colgroup>
+      <thead>
+        <tr>
+          <th>Items</th>
+          <th class="amt"><span class="qty">Qty</span><span class="price">Price</span></th>
+        </tr>
+      </thead>
+      <tbody>
+      <tr>
+        <td>
+          <div class="name"><span class="var">(Single Patty)</span> Chicken Burger</div>
+          <div class="sub">Extra cheese</div>
+          
+          
+        </td>
+        <td class="amt">
+          <span class="qty">1</span>
+          <span class="price">PKR. 700</span>
+        </td>
+      </tr>
+    </tbody>
+    </table>
+  
+    <div class="dash"></div>
+    <div class="trow"><span>Items</span><span>1</span></div><div class="trow"><span>Subtotal</span><span>PKR. 700</span></div><div class="trow" class="total"><span>Total</span><span>PKR. 700</span></div>
+    <div class="dash"></div><div class="pay-split"><div class="pay-col">
+    <div class="pay-head">CASH (Tax 16.0%)</div>
+    <div>Tax: 112.00</div>
+    <div>Grand Total: PKR. 812</div>
+  </div><div class="pay-rule"></div><div class="pay-col">
+    <div class="pay-head">CARD (Tax 8.0%)</div>
+    <div>Tax: 56.00</div>
+    <div>Grand Total: PKR. 756</div>
+  </div></div>
+    <div class="dash"></div>
+    <div class="status">UNPAID</div>
+    <div class="footer">
+      <div>Powered By Safinity Solutions 😉</div>
+      <div>24/12/2026, 3:43 am</div>
+    </div>
+  </div>
+  
+</body>
+</html>

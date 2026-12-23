@@ -40,7 +40,9 @@ function collapseToMaster(jobs, master, separate) {
  * separateKotsOnSinglePrinter keeps one ticket per category even on the same printer.
  */
 export function planKotJobs(order, device, settings = {}) {
-  const items = Array.isArray(order?.items) ? order.items : []
+  const items = Array.isArray(order?.kitchenItems)
+    ? order.kitchenItems
+    : (Array.isArray(order?.items) ? order.items : [])
   const master = String(device?.masterKotPrinter || '').trim()
   const printers = Array.isArray(device?.kotPrinters) ? device.kotPrinters : []
   const separate = Boolean(settings.separateKotsOnSinglePrinter)
