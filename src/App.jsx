@@ -5,6 +5,7 @@ import { AlertCircle } from 'lucide-react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { branchLogoUrl, MAIN_LOGO } from './components/BranchLogo'
 import { PosProvider, usePos } from './context/PosContext'
+import { PandaSmileProvider } from './context/PandaSmile'
 import { useLayout } from './layoutPref'
 import LightCounter from './light/LightCounter'
 import AppShell from './components/layout/AppShell'
@@ -165,7 +166,9 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <PosProvider>
-        <ShiftGate />
+        <PandaSmileProvider>
+          <ShiftGate />
+        </PandaSmileProvider>
       </PosProvider>
     </MotionConfig>
   )

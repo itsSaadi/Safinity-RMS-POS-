@@ -1,5 +1,5 @@
 import { mainLogoUrl } from '../components/BranchLogo'
-import { dealContents, formatDateTime, formatShortDate, formatTime, lineMeta, lineName, orderLabel, typeLabel } from './format'
+import { dealContents, formatDateTime, formatShortDate, formatTime, lineMeta, lineName, lineVariation, orderLabel, typeLabel } from './format'
 import { normalizeSalesSummary } from './salesSummary'
 
 function orderChannel(type = '') {
@@ -204,7 +204,7 @@ function taxHtml(shop) {
 
 function invoiceItemName(item) {
   const base = String(item?.name || lineName(item) || '').trim()
-  const variation = String(item?.variation?.name || item?.variation || item?.variationName || '').trim()
+  const variation = lineVariation(item) || String(item?.variationName || '').trim()
   const clean = variation && base.includes(`(${variation})`)
     ? base.replace(`(${variation})`, '').trim()
     : base
@@ -398,6 +398,7 @@ function shell(title, body, options = {}) {
     table.lines .name { font-weight: 600; font-size: 10px; text-transform: uppercase; }
     table.lines .var { font-size: 8px; font-weight: 600; text-transform: none; }
     .name { font-weight: 500; font-size: 11px; text-transform: uppercase; }
+    .var { font-size: 9px; font-weight: 600; text-transform: none; }
     .sub, .note { color: #111; font-size: 9px; font-weight: 600; }
     table.lines .sub, table.lines .note { font-size: 9px; }
     .trow {
@@ -541,7 +542,7 @@ function buildKitchenHtml(order, ctx) {
     const tip = item.instructions ? `<div class="note">Note: ${esc(item.instructions)}</div>` : ''
     const sub = meta ? `<div class="sub">${esc(meta)}</div>` : ''
     const inside = (item.dealLines || []).map((line) => `<div class="sub">${esc(line.qty)} x ${esc(line.label)}</div>`).join('')
-    return `<div class="item"><div class="name">${esc(qty)} x ${esc(lineName(item))}</div>${sub}${inside}${tip}</div>`
+    return `<div class="item"><div class="name">${esc(qty)} x ${invoiceItemName(item)}</div>${sub}${inside}${tip}</div>`
   }).join('')
   const orderType = filled(typeLabel(order.type)) || '—'
   const when = [formatShortDate(created), formatTime(created)].filter(Boolean).join(', ')

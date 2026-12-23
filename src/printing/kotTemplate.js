@@ -9,13 +9,18 @@ function esc(value) {
 function lineHtml(item, large) {
   const qty = Math.max(1, Number(item.qty ?? item.quantity) || 1)
   const base = item.name || 'Item'
-  const variation = item.variation || item.variationName || ''
-  const name = variation && !String(base).includes(`(${variation})`) ? `${base} (${variation})` : base
+  const variation = typeof item.variation === 'object'
+    ? String(item.variation?.name || '').trim()
+    : String(item.variation || item.variationName || '').trim()
+  const clean = variation && String(base).includes(`(${variation})`)
+    ? String(base).replace(`(${variation})`, '').trim()
+    : base
+  const name = `${esc(clean)}${variation ? ` <span class="var">(${esc(variation)})</span>` : ''}`
   const detail = (item.choices || []).filter(Boolean).join(', ')
   const note = item.instructions || item.notes || ''
   return `
     <div class="item ${large ? 'large' : 'small'}">
-      <div class="name">${esc(qty)} x ${esc(name)}</div>
+      <div class="name">${esc(qty)} x ${name}</div>
       ${detail ? `<div class="detail">${esc(detail)}</div>` : ''}
       ${note ? `<div class="note">Note: ${esc(note)}</div>` : ''}
     </div>
@@ -57,6 +62,7 @@ export function kotTicketHtml({
     .item.small .name { font-size: 13px; }
     .item.large .name { font-size: 20px; }
     .name { font-weight: 800; text-transform: uppercase; }
+    .var { font-size: 0.78em; font-weight: 700; text-transform: none; }
     .detail, .note { font-size: 12px; }
     .item.large .detail, .item.large .note { font-size: 16px; font-weight: 700; }
     .note { font-style: italic; }

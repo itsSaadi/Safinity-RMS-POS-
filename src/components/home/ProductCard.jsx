@@ -1,11 +1,13 @@
 import { motion } from 'framer-motion'
 import { useState } from 'react'
 import { usePos } from '../../context/PosContext'
+import { usePandaSmile } from '../../context/PandaSmile'
 import { pkr } from '../../utils/format'
 import { MAIN_LOGO, itemFallbackLogo } from '../BranchLogo'
 
 export default function ProductCard({ product, onOpen }) {
   const { user, branchId, branches } = usePos()
+  const { hoverItem, leaveItem } = usePandaSmile()
   const logo = itemFallbackLogo(user, { branchId, branches })
   const [failed, setFailed] = useState(false)
   const [logoFailed, setLogoFailed] = useState(false)
@@ -18,10 +20,14 @@ export default function ProductCard({ product, onOpen }) {
       whileHover={{ y: -3 }}
       transition={{ duration: 0.18 }}
       className="rounded-2xl border border-black/[0.04] bg-surface shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_24px_-8px_rgba(15,23,42,0.2)]"
+      onMouseEnter={hoverItem}
+      onMouseLeave={leaveItem}
     >
       <button
         type="button"
         onClick={() => product.available && onOpen(product)}
+        onFocus={hoverItem}
+        onBlur={leaveItem}
         className="flex w-full flex-col p-2.5 text-left disabled:opacity-50"
         disabled={!product.available}
       >

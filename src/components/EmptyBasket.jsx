@@ -1,4 +1,8 @@
+import { usePandaSmile } from '../context/PandaSmile'
+
 export default function EmptyBasket({ className = '' }) {
+  const { smiling } = usePandaSmile()
+
   return (
     <svg viewBox="0 0 220 190" className={`mx-auto ${className || 'h-40 w-40'}`} aria-hidden="true">
       <ellipse cx="110" cy="176" rx="54" ry="6" fill="#e2e8f0" />
@@ -23,13 +27,19 @@ export default function EmptyBasket({ className = '' }) {
         <path d="M117 67c2 4 8 4 12-1" fill="#fff" />
         <circle cx="97" cy="72" r="1.8" fill="#1f2937" />
         <circle cx="123" cy="72" r="1.8" fill="#1f2937" />
-        <path d="M86 58c5 4 12 4 15 1" fill="none" stroke="#1f2937" strokeWidth="2" strokeLinecap="round" />
-        <path d="M134 58c-5 4-12 4-15 1" fill="none" stroke="#1f2937" strokeWidth="2" strokeLinecap="round" />
+        <path d={smiling ? 'M86 56c5-2 12-2 15 1' : 'M86 58c5 4 12 4 15 1'} fill="none" stroke="#1f2937" strokeWidth="2" strokeLinecap="round" />
+        <path d={smiling ? 'M134 56c-5-2-12-2-15 1' : 'M134 58c-5 4-12 4-15 1'} fill="none" stroke="#1f2937" strokeWidth="2" strokeLinecap="round" />
         <ellipse cx="110" cy="82" rx="3.2" ry="2.2" fill="#1f2937" />
-        <path d="M99 93c4-6 18-6 22 0" fill="none" stroke="#1f2937" strokeWidth="2.2" strokeLinecap="round" />
+        <path
+          d={smiling ? 'M99 89c4 7 18 7 22 0' : 'M99 93c4-6 18-6 22 0'}
+          fill="none"
+          stroke="#1f2937"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        />
         <ellipse cx="84" cy="84" rx="5" ry="3" fill="#fecdd3" />
         <ellipse cx="136" cy="84" rx="5" ry="3" fill="#fecdd3" />
-        <path d="M133 80c3 8 1 13-2.2 13s-4.2-5-2-13c1-3 3.2-3 4.2 0z" fill="#7dd3fc" />
+        {smiling ? null : <path d="M133 80c3 8 1 13-2.2 13s-4.2-5-2-13c1-3 3.2-3 4.2 0z" fill="#7dd3fc" />}
       </g>
     </svg>
   )
