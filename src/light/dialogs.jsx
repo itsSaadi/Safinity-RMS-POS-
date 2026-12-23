@@ -828,7 +828,6 @@ function OrderCalc({ totals, lines = [], compact = false }) {
       <div className={`space-y-1 text-[var(--pos-muted)] ${lines.length ? 'border-t border-[var(--pos-border)] pt-2' : ''}`}>
         <CalcRow label="Subtotal" value={money(totals.subtotal)} />
         <CalcRow label="Discount" value={money(totals.discount)} />
-        {totals.taxInclusive ? <CalcRow label="Taxable amount" value={money(totals.taxable)} /> : null}
         <CalcRow
           label={`${totals.taxInclusive ? 'Tax incl.' : 'Tax'} (${totals.taxPercent}%)`}
           value={money(totals.tax)}

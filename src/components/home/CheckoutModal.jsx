@@ -120,7 +120,6 @@ export default function CheckoutModal({ onClose }) {
         <div className="mt-2 space-y-0.5 rounded-xl bg-soft px-3 py-2 text-xs">
           <Mini label="Subtotal" value={pkr(totals.subtotal)} />
           <Mini label="Discount" value={pkr(totals.discount)} />
-          {totals.taxInclusive ? <Mini label="Taxable amount" value={pkr(totals.taxable)} /> : null}
           <Mini label={totals.taxInclusive ? `Tax incl. (${totals.taxPercent}%)` : `Tax (${totals.taxPercent}%)`} value={pkr(totals.tax)} />
           <Mini label="Service charges" value={pkr(totals.service || 0)} />
           {['delivery', 'foodpanda', 'bite'].includes(orderChannel) && (

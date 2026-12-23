@@ -208,8 +208,8 @@ function invoiceItemName(item) {
   const clean = variation && base.includes(`(${variation})`)
     ? base.replace(`(${variation})`, '').trim()
     : base
-  const bracket = variation ? `<span class="var">(${esc(variation)})</span> ` : ''
-  return `${bracket}${esc(clean)}`
+  const bracket = variation ? ` <span class="var">(${esc(variation)})</span>` : ''
+  return `${esc(clean)}${bracket}`
 }
 
 function itemLinesHtml(order, { showPrice }) {
@@ -218,7 +218,7 @@ function itemLinesHtml(order, { showPrice }) {
     const meta = lineMeta(item)
     const note = item.instructions ? `<div class="note">Note: ${esc(item.instructions)}</div>` : ''
     const sub = meta ? `<div class="sub">${esc(meta)}</div>` : ''
-    const inside = (item.dealLines || []).map((line) => `<div class="sub">${esc(line.qty)} x ${esc(line.label)}</div>`).join('')
+    const inside = (item.dealLines || []).map((line) => `<div class="sub">${esc(line.qty)} <span class="times">x</span> ${esc(line.label)}</div>`).join('')
     const lineTotal = money(item.unitPrice * item.qty)
     return `
       <tr>
@@ -274,7 +274,6 @@ function totalsHtml(order) {
         money(discount),
       ]
       : null,
-    order.taxInclusive && tax > 0 ? ['Taxable amount', money(Math.max(0, subtotal - discount - tax))] : null,
     tax > 0 ? [`${order.taxInclusive ? 'Tax incl.' : 'Tax'}${order.taxPercent ? ` (${order.taxPercent}%)` : ''}`, money(tax)] : null,
     service > 0 ? ['Service charges', money(service)] : null,
     delivery > 0 ? [`Delivery${order.deliveryRadiusKm ? ` (up to ${order.deliveryRadiusKm} km)` : ''}`, money(delivery)] : null,
@@ -402,6 +401,7 @@ function shell(title, body, options = {}) {
     table.lines .var { font-size: 8px; font-weight: 600; text-transform: none; }
     .name { font-weight: 500; font-size: 11px; text-transform: uppercase; }
     .var { font-size: 9px; font-weight: 600; text-transform: none; }
+    .times { font-size: 8px; font-weight: 600; text-transform: none; }
     .sub, .note { color: #111; font-size: 9px; font-weight: 600; }
     table.lines .sub, table.lines .note { font-size: 9px; }
     .trow {
@@ -485,7 +485,15 @@ export function customerInvoiceDocument(order, ctx = {}) {
   return buildCustomerHtml(attachDealLines(order, ctx), ctx, { autoPrint: false })
 }
 
-function buildProvisionHtml(order, ctx) {
+export function kitchenInvoiceDocument(order, ctx = {}) {
+  return buildKitchenHtml(attachDealLines(order, ctx), ctx, { autoPrint: false })
+}
+
+export function provisionInvoiceDocument(order, ctx = {}) {
+  return buildProvisionHtml(attachDealLines(order, ctx), ctx, { autoPrint: false })
+}
+
+function buildProvisionHtml(order, ctx, options) {
   const shop = shopInfo(ctx)
   const paid = String(order.paymentStatus || '').toLowerCase() === 'paid'
   return shell(`Provision Invoice ${orderLabel(order)}`, `
@@ -511,7 +519,7 @@ function buildProvisionHtml(order, ctx) {
       <div>Powered By Safinity Solutions 😉</div>
       <div>${esc(formatDateTime(new Date()))}</div>
     </div>
-  `)
+  `, options)
 }
 
 export function itemSignature(line) {
@@ -539,7 +547,7 @@ export function kitchenAdditions(lines = []) {
   })
 }
 
-function buildKitchenHtml(order, ctx) {
+function buildKitchenHtml(order, ctx, options) {
   const note = orderNoteText(order.notes)
   const created = order.createdAt ? new Date(order.createdAt) : new Date()
   const sourceItems = Array.isArray(order.kitchenItems)
@@ -550,8 +558,8 @@ function buildKitchenHtml(order, ctx) {
     const meta = lineMeta(item)
     const tip = item.instructions ? `<div class="note">Note: ${esc(item.instructions)}</div>` : ''
     const sub = meta ? `<div class="sub">${esc(meta)}</div>` : ''
-    const inside = (item.dealLines || []).map((line) => `<div class="sub">${esc(line.qty)} x ${esc(line.label)}</div>`).join('')
-    return `<div class="item"><div class="name">${esc(qty)} x ${invoiceItemName(item)}</div>${sub}${inside}${tip}</div>`
+    const inside = (item.dealLines || []).map((line) => `<div class="sub">${esc(line.qty)} <span class="times">x</span> ${esc(line.label)}</div>`).join('')
+    return `<div class="item"><div class="name">${esc(qty)} <span class="times">x</span> ${invoiceItemName(item)}</div>${sub}${inside}${tip}</div>`
   }).join('')
   const orderType = filled(typeLabel(order.type)) || '—'
   const when = [formatShortDate(created), formatTime(created)].filter(Boolean).join(', ')
@@ -576,7 +584,7 @@ function buildKitchenHtml(order, ctx) {
     </div>
     <div class="dash"></div>
     ${items || '<div class="name">No items</div>'}
-  `)
+  `, options)
 }
 
 function attachDealLines(order, ctx) {

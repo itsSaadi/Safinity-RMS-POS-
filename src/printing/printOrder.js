@@ -1,8 +1,7 @@
-import { formatTime, orderLabel, typeLabel } from '../utils/format'
+import { orderLabel } from '../utils/format'
 import { preparePrintWindow, printInvoice } from '../utils/printInvoice'
 import { planKotJobs } from './kotPlan'
-import { kotTicketHtml } from './kotTemplate'
-import { customerReceiptHtml } from './receiptTemplate'
+import { customerReceiptHtml, kitchenReceiptHtml } from './receiptTemplate'
 import { stickerLabelHtml } from './stickerTemplate'
 import {
   deviceForTerminal,
@@ -78,10 +77,6 @@ function withCategories(order, productById) {
   }
 }
 
-function shopName(ctx) {
-  return ctx.branchLabel || ctx.user?.branch?.name || 'Safinity RMS'
-}
-
 function browserCustomer(order, ctx, target) {
   printInvoice('customer', order, ctx, target || undefined)
 }
@@ -147,21 +142,11 @@ async function printWithQz(order, settings, ctx) {
   if (wantKitchen) {
     const plan = planKotJobs(order, device, settings)
     for (const skipped of plan.skipped) notes.push(skipped.reason)
-    const when = order.createdAt ? formatTime(order.createdAt) : ''
     for (const kot of plan.jobs) {
+      const kitchenItems = kot.groups.flatMap((group) => group.items || [])
       jobs.push({
         printer: kot.printer,
-        html: kotTicketHtml({
-          shopName: shopName(ctx),
-          orderNumber: orderLabel(order),
-          orderType: typeLabel(order.type),
-          table: order.table || '',
-          waiter: order.waiter || '',
-          notes: order.notes || '',
-          groups: kot.groups,
-          fontSize: settings.kotItemFontSize,
-          when,
-        }),
+        html: kitchenReceiptHtml({ ...order, kitchenItems }, ctx),
       })
     }
   }

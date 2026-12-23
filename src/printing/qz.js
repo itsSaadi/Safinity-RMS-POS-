@@ -3,7 +3,7 @@ import privateKeyPem from './qz-private.pem?raw'
 
 const CONNECT_MS = 6000
 const LIST_MS = 20000
-const PRINT_MS = 7000
+const PRINT_MS = 12000
 
 function withTimeout(promise, ms, message) {
   return new Promise((resolve, reject) => {
@@ -129,14 +129,66 @@ export async function readTerminalMac(qz) {
   return macFromNetwork(info)
 }
 
-export function printHtml(qz, printerName, html) {
+function decodeAttr(value) {
+  return String(value || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+}
+
+async function toDataUrl(url) {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error('Could not load print image')
+  const blob = await response.blob()
+  return await new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(reader.error || new Error('Could not read print image'))
+    reader.readAsDataURL(blob)
+  })
+}
+
+async function inlineHtmlImages(html) {
+  const source = String(html || '')
+  const urls = [...new Set([...source.matchAll(/\b(?:src)=["']([^"']+)["']/g)].map((match) => decodeAttr(match[1])))]
+    .filter((url) => url && !url.startsWith('data:'))
+  if (!urls.length) return source
+  const mapped = new Map()
+  await Promise.all(urls.map(async (url) => {
+    try {
+      mapped.set(url, await toDataUrl(url))
+    } catch {
+      // Keep the original URL if the image cannot be inlined.
+    }
+  }))
+  let next = source
+  for (const [url, data] of mapped) {
+    if (!data) continue
+    next = next.split(url).join(data)
+    const escaped = url.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+    if (escaped !== url) next = next.split(escaped).join(data)
+  }
+  return next
+}
+
+export async function printHtml(qz, printerName, html) {
   const name = String(printerName || '').trim()
   if (!name) return Promise.reject(new Error('Printer name is missing'))
-  const config = qz.configs.create(name, { jobName: 'Safinity POS' })
+  const data = await inlineHtmlImages(html)
+  const config = qz.configs.create(name, {
+    jobName: 'Safinity POS',
+    units: 'mm',
+    size: { width: 80 },
+    margins: 0,
+    scaleContent: true,
+    colorType: 'grayscale',
+    interpolation: 'nearest-neighbor',
+  })
   return withTimeout(qz.print(config, [{
     type: 'pixel',
     format: 'html',
     flavor: 'plain',
-    data: html,
+    data,
   }]), PRINT_MS, `${name} timed out`)
 }
