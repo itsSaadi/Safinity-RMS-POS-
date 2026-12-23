@@ -1,3 +1,6 @@
+import certificate from './qz-certificate.pem?raw'
+import privateKeyPem from './qz-private.pem?raw'
+
 const CONNECT_MS = 6000
 const LIST_MS = 20000
 const PRINT_MS = 7000
@@ -30,18 +33,48 @@ async function loadQz() {
   return libPromise
 }
 
-function allowUnsigned(qz) {
-  qz.security.setCertificatePromise((resolve) => resolve())
+function pemToBytes(pem) {
+  const b64 = String(pem).replace(/-----BEGIN [^-]+-----/, '').replace(/-----END [^-]+-----/, '').replace(/\s+/g, '')
+  const binary = atob(b64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
+let signingKey = null
+
+async function signRequest(toSign) {
+  if (!signingKey) {
+    signingKey = crypto.subtle.importKey(
+      'pkcs8',
+      pemToBytes(privateKeyPem),
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-512' },
+      false,
+      ['sign'],
+    )
+  }
+  const key = await signingKey
+  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(String(toSign)))
+  const bytes = new Uint8Array(signature)
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary)
+}
+
+function trustQz(qz) {
+  qz.security.setCertificatePromise((resolve) => resolve(certificate))
   if (typeof qz.security.setSignatureAlgorithm === 'function') {
     qz.security.setSignatureAlgorithm('SHA512')
   }
-  qz.security.setSignaturePromise(() => (resolve) => resolve())
+  qz.security.setSignaturePromise((toSign) => (resolve, reject) => {
+    signRequest(toSign).then(resolve, reject)
+  })
 }
 
 export async function connectQz() {
   const qz = await loadQz()
+  trustQz(qz)
   if (qz.websocket.isActive()) return qz
-  allowUnsigned(qz)
   try {
     await withTimeout(qz.websocket.connect(), CONNECT_MS, 'Start QZ Tray')
   } catch (error) {
