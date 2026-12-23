@@ -753,6 +753,22 @@ export function PosProvider({ children }) {
     setKitchenEnabled(branchUsesKitchen(branch))
     setCashTaxPercent(Math.max(0, Number(branch.cashTaxPercent) || 0))
     setCardTaxPercent(Math.max(0, Number(branch.cardTaxPercent) || 0))
+    setUser((current) => {
+      if (!current?.branch) return current
+      if (branch.id && current.branch.id && String(branch.id) !== String(current.branch.id)) return current
+      const next = {
+        ...current,
+        branch: {
+          ...current.branch,
+          taxInclusive: Boolean(branch.taxInclusive),
+          cashTaxPercent: Math.max(0, Number(branch.cashTaxPercent) || 0),
+          cardTaxPercent: Math.max(0, Number(branch.cardTaxPercent) || 0),
+          showBothPaymentInvoices: branch.showBothPaymentInvoices === true,
+        },
+      }
+      rememberUser(next)
+      return next
+    })
     setDeliveryFee(Math.max(0, Number(branch.deliveryFee) || 0))
     setServiceFee(Math.max(0, Number(branch.serviceFee) || 0))
   }

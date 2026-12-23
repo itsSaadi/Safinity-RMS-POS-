@@ -278,6 +278,49 @@ function totalsHtml(order) {
   }).join('')
 }
 
+function roundMoney(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100
+}
+
+function methodBill(order, percent) {
+  const discount = Number(order.discountAmount) || 0
+  const storedTax = Number(order.taxAmount) || 0
+  const service = Number(order.serviceCharge) || 0
+  const delivery = Number(order.deliveryCharge) || 0
+  const subtotal = Number(order.subtotal) || Math.max(0, Number(order.amount) - storedTax - delivery - service + discount)
+  const afterDiscount = Math.max(0, subtotal - discount)
+  const inclusive = Boolean(order.taxInclusive)
+  const rate = Math.max(0, Number(percent) || 0)
+  const tax = rate > 0
+    ? (inclusive
+      ? roundMoney((afterDiscount * rate) / (100 + rate))
+      : roundMoney((afterDiscount * rate) / 100))
+    : 0
+  const total = inclusive
+    ? roundMoney(afterDiscount + service + delivery)
+    : roundMoney(afterDiscount + tax + service + delivery)
+  return { tax, total }
+}
+
+function payColumn(label, rate, bill) {
+  return `<div class="pay-col">
+    <div class="pay-head">${esc(label)} (Tax ${Number(rate).toFixed(1)}%)</div>
+    <div>Tax: ${bill.tax.toFixed(2)}</div>
+    <div>Grand Total: ${esc(money(bill.total))}</div>
+  </div>`
+}
+
+function unpaidPayHtml(order, ctx) {
+  if (String(order.paymentStatus || '').toLowerCase() === 'paid') return ''
+  const branch = ctx.user?.branch || {}
+  const showBoth = ctx.showBothPaymentInvoices ?? branch.showBothPaymentInvoices
+  if (showBoth !== true) return ''
+  const cashRate = Math.max(0, Number(ctx.cashTaxPercent ?? branch.cashTaxPercent) || 0)
+  const cardRate = Math.max(0, Number(ctx.cardTaxPercent ?? branch.cardTaxPercent) || 0)
+  if (!cashRate && !cardRate) return ''
+  return `<hr class="dash" /><div class="pay-split">${payColumn('CASH', cashRate, methodBill(order, cashRate))}${payColumn('CARD', cardRate, methodBill(order, cardRate))}</div>`
+}
+
 function shell(title, body, options = {}) {
   const autoPrint = options.autoPrint !== false
   return `<!doctype html>
@@ -303,12 +346,12 @@ function shell(title, body, options = {}) {
       line-height: 1.35;
     }
     .center { text-align: center; }
-    .muted { color: #555; }
-    .title { font-size: 16px; font-weight: 800; margin: 8px 0 10px; }
+    .muted { color: #111; font-weight: 600; }
+    .title { font-size: 16px; font-weight: 800; margin: 8px 0 10px; color: #000; }
     .shop-name { font-size: 18px; font-weight: 800; margin: 4px 0; }
     .dash {
       border: 0;
-      border-top: 1px dashed #333;
+      border-top: 2px dashed #000;
       margin: 10px 0;
     }
     .facts { margin-top: 2px; }
@@ -319,7 +362,7 @@ function shell(title, body, options = {}) {
       gap: 12px;
       margin: 1px 0;
     }
-    .label { color: #444; white-space: nowrap; }
+    .label { color: #000; font-weight: 700; white-space: nowrap; }
     .val { font-weight: 600; text-align: right; white-space: nowrap; }
     .val.wrap { white-space: normal; max-width: 62%; }
     .phones {
@@ -337,12 +380,12 @@ function shell(title, body, options = {}) {
     table.lines col.qty-col { width: 44px; }
     table.lines col.price-col { width: 84px; }
     table.lines th, table.lines td { vertical-align: top; padding: 0; }
-    table.lines th { font-weight: 600; font-size: 11px; text-align: left; padding-bottom: 6px; }
+    table.lines th { font-weight: 800; font-size: 11px; text-align: left; padding-bottom: 6px; color: #000; }
     table.lines td { padding-bottom: 6px; }
     table.lines th.qty, table.lines td.qty { text-align: center; font-weight: 500; font-size: 11px; }
     table.lines th.price, table.lines td.price { text-align: right; font-weight: 500; font-size: 11px; white-space: nowrap; }
     .name { font-weight: 500; font-size: 11px; text-transform: uppercase; }
-    .sub, .note { color: #555; font-size: 11px; }
+    .sub, .note { color: #111; font-size: 11px; font-weight: 600; }
     .trow {
       display: flex;
       justify-content: space-between;
@@ -360,13 +403,17 @@ function shell(title, body, options = {}) {
     }
     .logo {
       display: block;
-      height: 64px;
+      height: 86px;
       width: auto;
-      max-width: 70%;
+      max-width: 88%;
       object-fit: contain;
       margin: 0 auto 8px;
+      filter: grayscale(1) contrast(1.55) brightness(0.62);
     }
-    .footer { text-align: center; color: #666; font-size: 11px; }
+    .footer { text-align: center; color: #000; font-size: 11px; font-weight: 700; }
+    .pay-split { display: flex; justify-content: space-between; gap: 10px; margin: 4px 0; color: #000; font-weight: 700; }
+    .pay-col { flex: 1; }
+    .pay-head { font-weight: 800; margin-bottom: 2px; }
     @media print {
       body { margin: 0; }
       .ticket { width: 80mm; }
@@ -399,6 +446,7 @@ function buildCustomerHtml(order, ctx, options) {
     ${itemLinesHtml(order, { showPrice: true })}
     <hr class="dash" />
     ${totalsHtml(order)}
+    ${unpaidPayHtml(order, ctx)}
     <hr class="dash" />
     <div class="status">${paid ? 'PAID' : 'UNPAID'}</div>
     <div class="footer">

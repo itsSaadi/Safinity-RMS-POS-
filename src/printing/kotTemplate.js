@@ -35,9 +35,8 @@ export function kotTicketHtml({
 }) {
   const large = fontSize === 'large'
   const sections = (groups.length ? groups : [{ categoryName: '', items: [] }]).map((group) => {
-    const heading = group.categoryName ? `<div class="cat">${esc(group.categoryName)}</div>` : ''
     const lines = (group.items || []).map((item) => lineHtml(item, large)).join('')
-    return `${heading}${lines}`
+    return lines
   }).join('')
   return `<!doctype html>
 <html>
@@ -53,8 +52,7 @@ export function kotTicketHtml({
     .kicker { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; margin-top: 4px; }
     .order { font-size: 18px; font-weight: 900; margin: 6px 0; }
     .meta { font-size: 12px; font-weight: 700; }
-    .dash { border: 0; border-top: 1px dashed #111; margin: 8px 0; }
-    .cat { margin-top: 8px; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+    .dash { border: 0; border-top: 2px dashed #000; margin: 8px 0; }
     .item { margin-top: 6px; }
     .item.small .name { font-size: 13px; }
     .item.large .name { font-size: 20px; }
