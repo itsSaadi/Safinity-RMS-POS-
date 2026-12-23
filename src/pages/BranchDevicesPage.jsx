@@ -332,6 +332,12 @@ export default function BranchDevicesPage() {
               <Toggle label="Print in multiple printers" hint="Print to multiple printers at once" checked={draft.printMultiplePrinters} disabled={!canEdit} onChange={(printMultiplePrinters) => patch({ printMultiplePrinters })} />
               <Toggle label="Sticker printing" hint="Recommended label size 58mm × 37mm" checked={draft.stickerPrinting} disabled={!canEdit} onChange={(stickerPrinting) => patch({ stickerPrinting })} />
               <Toggle label="Use QZ Tray" hint="On sends a silent print through QZ Tray. Off uses the browser print dialog." checked={draft.useQzTray} disabled={!canEdit} onChange={(useQzTray) => patch({ useQzTray })} />
+              <p className="text-[11px] text-[#64748b]">
+                QZ Tray asks every time until this laptop trusts the site. Download
+                {' '}
+                <a href="/override.crt" download="override.crt" className="font-bold text-[#0f172a]">override.crt</a>
+                , copy it into C:\Program Files\QZ Tray, then exit and reopen QZ Tray. Until that file is there, leave Remember this decision unchecked and click Allow.
+              </p>
             </div>
           </section>
 
