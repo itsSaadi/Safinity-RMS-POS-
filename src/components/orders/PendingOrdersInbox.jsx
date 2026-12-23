@@ -52,6 +52,7 @@ function usePendingOrdersState({ enabled = true } = {}) {
   const toastRef = useRef(toast)
   const loadOrdersRef = useRef(loadOrders)
   const lastRingAt = useRef(0)
+  const handledRef = useRef(new Set())
   toastRef.current = toast
   loadOrdersRef.current = loadOrders
 
@@ -71,7 +72,7 @@ function usePendingOrdersState({ enabled = true } = {}) {
         branchId,
         restaurantId: restaurantId || undefined,
       })
-      const rows = asList(payload).map((row) => mapOrder(row)).filter(Boolean)
+      const rows = asList(payload).map((row) => mapOrder(row)).filter((row) => row && !handledRef.current.has(row.id))
       setOrders(rows)
       return rows
     } catch (error) {
@@ -139,6 +140,7 @@ function usePendingOrdersState({ enabled = true } = {}) {
     setBusyId(orderId)
     try {
       await reviewPendingOrder(orderId, { action, reason })
+      handledRef.current.add(orderId)
       setOrders((current) => current.filter((row) => row.id !== orderId))
       toastRef.current(action === 'accept' ? 'Order accepted' : 'Order rejected')
       if (action === 'accept') {
@@ -242,12 +244,10 @@ function OrderLines({ order }) {
 
 function PendingOrderAlert() {
   const pos = usePos()
-  const { allowed, orders, busyId, accept, reject } = usePendingOrders()
+  const { allowed, orders, busyId, accept } = usePendingOrders()
   const seenRef = useRef(new Set())
   const primedRef = useRef(false)
   const [alertId, setAlertId] = useState('')
-  const [rejecting, setRejecting] = useState(false)
-  const [reason, setReason] = useState('')
   const [printError, setPrintError] = useState('')
 
   useEffect(() => {
@@ -268,20 +268,9 @@ function PendingOrderAlert() {
     ids.forEach((id) => seenRef.current.add(id))
     if (fresh) {
       setAlertId(fresh.id)
-      setRejecting(false)
-      setReason('')
       setPrintError('')
     }
   }, [allowed, orders])
-
-  useEffect(() => {
-    if (!alertId) return
-    if (orders.some((row) => row.id === alertId)) return
-    setAlertId(orders[0]?.id || '')
-    setRejecting(false)
-    setReason('')
-    setPrintError('')
-  }, [alertId, orders])
 
   const order = orders.find((row) => row.id === alertId) || null
   if (!order) return null
@@ -289,8 +278,6 @@ function PendingOrderAlert() {
   const busy = busyId === order.id
   const close = () => {
     setAlertId('')
-    setRejecting(false)
-    setReason('')
     setPrintError('')
   }
 
@@ -298,10 +285,7 @@ function PendingOrderAlert() {
     setPrintError('')
     const result = await acceptAndPrintKitchen(order, accept, printContext(pos))
     if (result.message) setPrintError(result.message)
-  }
-
-  const onReject = async () => {
-    await reject(order.id, reason)
+    if (result.ok) close()
   }
 
   return createPortal(
@@ -334,39 +318,12 @@ function PendingOrderAlert() {
             <span>{pkr(order.amount)}</span>
           </p>
           {printError ? <p className="mt-2 text-xs font-semibold text-[#b91c1c]">{printError}</p> : null}
-          {rejecting ? (
-            <textarea
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              rows={2}
-              placeholder="Reject reason (required)"
-              className="mt-3 w-full rounded-xl border border-[#e2e8f0] bg-white px-2.5 py-1.5 text-sm outline-none focus:border-[#1e293b]"
-            />
-          ) : null}
         </div>
-        <div className="flex gap-2 border-t border-[#e2e8f0] px-5 py-4">
-          {rejecting ? (
-            <>
-              <button type="button" disabled={busy} onClick={() => { setRejecting(false); setReason('') }} className="h-10 flex-1 rounded-xl border border-[#e2e8f0] text-sm font-bold">
-                Back
-              </button>
-              <button type="button" disabled={busy || !reason.trim()} onClick={onReject} className="inline-flex h-10 flex-1 items-center justify-center gap-1 rounded-xl bg-[#dc2626] text-sm font-bold text-white disabled:opacity-50">
-                {busy ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />}
-                Reject
-              </button>
-            </>
-          ) : (
-            <>
-              <button type="button" disabled={busy || Boolean(busyId)} onClick={() => setRejecting(true)} className="inline-flex h-10 flex-1 items-center justify-center gap-1 rounded-xl border border-[#fecaca] bg-[#fef2f2] text-sm font-bold text-[#b91c1c] disabled:opacity-50">
-                <X size={14} />
-                Reject
-              </button>
-              <button type="button" disabled={busy || Boolean(busyId)} onClick={onAccept} className="inline-flex h-10 flex-1 items-center justify-center gap-1 rounded-xl bg-[#16a34a] text-sm font-bold text-white disabled:opacity-50">
-                {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
-                Accept
-              </button>
-            </>
-          )}
+        <div className="border-t border-[#e2e8f0] px-5 py-4">
+          <button type="button" disabled={busy || Boolean(busyId)} onClick={onAccept} className="inline-flex h-10 w-full items-center justify-center gap-1 rounded-xl bg-[#16a34a] text-sm font-bold text-white disabled:opacity-50">
+            {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+            Accept
+          </button>
         </div>
       </div>
     </div>,
@@ -377,20 +334,10 @@ function PendingOrderAlert() {
 /** Inline accept/reject list for the notifications panel. */
 export function PendingOrdersPanel({ className = '' }) {
   const pos = usePos()
-  const { allowed, orders, loading, busyId, refresh, accept, reject } = usePendingOrders()
-  const [rejectId, setRejectId] = useState('')
-  const [reason, setReason] = useState('')
+  const { allowed, orders, loading, busyId, refresh, accept } = usePendingOrders()
   const [printError, setPrintError] = useState('')
 
   if (!allowed) return null
-
-  const submitReject = async () => {
-    const ok = await reject(rejectId, reason)
-    if (ok) {
-      setRejectId('')
-      setReason('')
-    }
-  }
 
   return (
     <div className={className}>
@@ -427,7 +374,6 @@ export function PendingOrdersPanel({ className = '' }) {
       <div className="space-y-2">
         {orders.map((order) => {
           const busy = busyId === order.id
-          const rejecting = rejectId === order.id
           return (
             <article key={order.id} className="rounded-2xl border border-[#e2e8f0] bg-[#f8fafc] p-3">
               <div className="flex items-start justify-between gap-2">
@@ -446,62 +392,19 @@ export function PendingOrdersPanel({ className = '' }) {
                 {' · '}
                 {formatTime(order.createdAt)}
               </p>
-
-              {rejecting ? (
-                <div className="mt-2 space-y-2">
-                  <textarea
-                    value={reason}
-                    onChange={(event) => setReason(event.target.value)}
-                    rows={2}
-                    placeholder="Reject reason (required)"
-                    className="w-full rounded-xl border border-[#e2e8f0] bg-white px-2.5 py-1.5 text-sm outline-none focus:border-brand"
-                  />
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => { setRejectId(''); setReason('') }}
-                      className="h-8 flex-1 rounded-xl border border-[#e2e8f0] bg-white text-xs font-bold"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy || !reason.trim()}
-                      onClick={submitReject}
-                      className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-xl bg-[#dc2626] text-xs font-bold text-white disabled:opacity-50"
-                    >
-                      {busy ? <Loader2 size={13} className="animate-spin" /> : <X size={13} />}
-                      Reject
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="mt-2 flex gap-2">
-                  <button
-                    type="button"
-                    disabled={busy || Boolean(busyId)}
-                    onClick={() => { setRejectId(order.id); setReason('') }}
-                    className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-xl border border-[#fecaca] bg-[#fef2f2] text-xs font-bold text-[#b91c1c] disabled:opacity-50"
-                  >
-                    <X size={13} />
-                    Reject
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy || Boolean(busyId)}
-                    onClick={async () => {
-                      setPrintError('')
-                      const result = await acceptAndPrintKitchen(order, accept, printContext(pos))
-                      if (result.message) setPrintError(result.message)
-                    }}
-                    className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-xl bg-[#16a34a] text-xs font-bold text-white disabled:opacity-50"
-                  >
-                    {busy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
-                    Accept
-                  </button>
-                </div>
-              )}
+              <button
+                type="button"
+                disabled={busy || Boolean(busyId)}
+                onClick={async () => {
+                  setPrintError('')
+                  const result = await acceptAndPrintKitchen(order, accept, printContext(pos))
+                  if (result.message) setPrintError(result.message)
+                }}
+                className="mt-2 inline-flex h-8 w-full items-center justify-center gap-1 rounded-xl bg-[#16a34a] text-xs font-bold text-white disabled:opacity-50"
+              >
+                {busy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+                Accept
+              </button>
             </article>
           )
         })}
