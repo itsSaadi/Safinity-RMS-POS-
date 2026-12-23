@@ -1,3 +1,4 @@
+import qzLib from 'qz-tray'
 import certificate from './qz-certificate.pem?raw'
 import privateKeyPem from './qz-private.pem?raw'
 
@@ -21,16 +22,8 @@ function withTimeout(promise, ms, message) {
   })
 }
 
-let libPromise = null
-
-async function loadQz() {
-  if (!libPromise) {
-    libPromise = import('qz-tray').then((mod) => mod.default || mod).catch((error) => {
-      libPromise = null
-      throw error
-    })
-  }
-  return libPromise
+function loadQz() {
+  return Promise.resolve(qzLib?.default || qzLib)
 }
 
 function pemToBytes(pem) {

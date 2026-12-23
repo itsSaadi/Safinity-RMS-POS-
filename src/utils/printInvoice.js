@@ -344,7 +344,7 @@ function shell(title, body, options = {}) {
     body {
       margin: 0;
       font-family: Montserrat, "Segoe UI", system-ui, sans-serif;
-      color: #111;
+      color: #000;
       background: #fff;
     }
     .ticket {
@@ -409,8 +409,12 @@ function shell(title, body, options = {}) {
       justify-content: space-between;
       gap: 8px;
       margin: 3px 0;
+      color: #000;
+      font-size: 12px;
+      font-weight: 800;
     }
-    .trow.total { font-weight: 800; font-size: 14px; margin-top: 6px; }
+    .trow span { color: #000; font-weight: 800; }
+    .trow.total { font-weight: 900; font-size: 14px; margin-top: 6px; }
     .status {
       text-align: center;
       font-size: 22px;

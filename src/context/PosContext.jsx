@@ -216,7 +216,6 @@ export function summarize(cart, taxPercent = 0, taxInclusive = false, fees = {})
       ? roundMoney((afterDiscount * percent) / (100 + percent))
       : roundMoney((afterDiscount * percent) / 100))
     : 0
-  const taxable = inclusive ? roundMoney(afterDiscount - tax) : afterDiscount
   const total = inclusive
     ? roundMoney(afterDiscount + service + delivery)
     : roundMoney(afterDiscount + tax + service + delivery)
@@ -225,7 +224,6 @@ export function summarize(cart, taxPercent = 0, taxInclusive = false, fees = {})
     discount,
     service,
     delivery,
-    taxable,
     tax,
     taxPercent: percent,
     taxInclusive: inclusive,
