@@ -3,7 +3,8 @@ import { Printer, Plus, Trash2, X } from 'lucide-react'
 import { asList, fetchBranchPrintSettings, fetchMenuCategories, saveBranchPrintSettings } from '../api'
 import { usePos } from '../context/PosContext'
 import { rememberPrintSettings } from '../printing/printSettings'
-import { listSystemPrinters } from '../printing/qz'
+import { connectQz, listSystemPrinters, readTerminalMac } from '../printing/qz'
+import { normalizeMac } from '../printing/printSettings'
 import DeskHeader from '../components/layout/DeskHeader'
 import EmptyNote from '../components/EmptyNote'
 import ModuleLoader, { BusySpinner } from '../components/ui/ModuleLoader'
@@ -114,6 +115,7 @@ export default function BranchDevicesPage() {
   const [printers, setPrinters] = useState([])
   const [printerNote, setPrinterNote] = useState('')
   const [printersLoading, setPrintersLoading] = useState(false)
+  const [terminalMac, setTerminalMac] = useState('')
 
   const load = () => {
     if (!branchId) {
@@ -153,11 +155,19 @@ export default function BranchDevicesPage() {
     setPrintersLoading(true)
     setPrinterNote('')
     listSystemPrinters()
-      .then((result) => {
+      .then(async (result) => {
         setPrinters(result.names)
         setPrinterNote(result.fromDevice
           ? ''
           : (result.message || 'Allow this site in the QZ Tray popup, then refresh printers'))
+        if (!result.fromDevice) return
+        try {
+          const qz = await connectQz()
+          const mac = await readTerminalMac(qz)
+          if (mac) setTerminalMac(mac)
+        } catch {
+          // Printer list can still be used if the MAC lookup is refused.
+        }
       })
       .finally(() => setPrintersLoading(false))
   }
@@ -187,7 +197,7 @@ export default function BranchDevicesPage() {
         {
           id: tempId(),
           name: `Counter ${current.devices.length + 1}`,
-          macAddress: '',
+          macAddress: terminalMac || '',
           customerReceiptPrinter: '',
           masterKotPrinter: '',
           kotPrinters: [],
@@ -329,7 +339,10 @@ export default function BranchDevicesPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-[#0f172a]">Devices</h2>
-                <p className="mt-0.5 text-[11px] text-[#64748b]">Map each POS terminal (MAC) to receipt and KOT printers.</p>
+                <p className="mt-0.5 text-[11px] text-[#64748b]">
+                  Map each POS terminal (MAC) to receipt and KOT printers.
+                  {terminalMac ? ` This computer is ${terminalMac}.` : ''}
+                </p>
                 <p className="mt-1 text-[11px] font-semibold text-[#64748b]">
                   {printersLoading ? (
                     <span className="inline-flex items-center gap-2">
@@ -378,6 +391,11 @@ export default function BranchDevicesPage() {
                       <label className="block text-[11px] font-semibold text-[#64748b]">
                         MAC address
                         <input value={device.macAddress} disabled={!canEdit} placeholder="Device MAC / machine id" aria-label="MAC address" onChange={(event) => updateDevice(device.id, { macAddress: event.target.value })} className={`${fieldClass} mt-1`} />
+                        {terminalMac && normalizeMac(device.macAddress) !== normalizeMac(terminalMac) ? (
+                          <button type="button" disabled={!canEdit} onClick={() => updateDevice(device.id, { macAddress: terminalMac })} className="mt-1 text-left text-[11px] font-bold text-[#0f172a] disabled:opacity-40">
+                            Use this computer
+                          </button>
+                        ) : null}
                       </label>
                       <PrinterSelect label="Customer receipt" value={device.customerReceiptPrinter} printers={printers} disabled={!canEdit} onChange={(customerReceiptPrinter) => updateDevice(device.id, { customerReceiptPrinter })} />
                       <PrinterSelect label="Fallback kitchen printer" value={device.masterKotPrinter} printers={printers} disabled={!canEdit} onChange={(masterKotPrinter) => updateDevice(device.id, { masterKotPrinter })} />

@@ -118,7 +118,9 @@ async function printWithQz(order, settings, ctx) {
 
   if (!device) {
     console.warn('[print] No print device for this terminal', mac || '(no mac)')
-    throw new Error('This terminal is not set up for QZ printing')
+    throw new Error(mac
+      ? `This terminal is ${mac}. Set that MAC on a device in printer settings`
+      : 'This terminal is not set up for QZ printing')
   }
 
   const jobs = []
