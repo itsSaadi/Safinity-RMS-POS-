@@ -202,6 +202,16 @@ function taxHtml(shop) {
   return `<div class="tax">${rows.map(([label, value]) => `<div>${esc(label)}: ${esc(value)}</div>`).join('')}</div>`
 }
 
+function invoiceItemName(item) {
+  const base = String(item?.name || lineName(item) || '').trim()
+  const variation = String(item?.variation?.name || item?.variation || item?.variationName || '').trim()
+  const clean = variation && base.includes(`(${variation})`)
+    ? base.replace(`(${variation})`, '').trim()
+    : base
+  const bracket = variation ? ` <span class="var">(${esc(variation)})</span>` : ''
+  return `${esc(clean)}${bracket}`
+}
+
 function itemLinesHtml(order, { showPrice }) {
   const items = order.items || []
   const rows = items.map((item) => {
@@ -213,13 +223,15 @@ function itemLinesHtml(order, { showPrice }) {
     return `
       <tr>
         <td>
-          <div class="name">${esc(lineName(item))}</div>
+          <div class="name">${invoiceItemName(item)}</div>
           ${sub}
           ${inside}
           ${note}
         </td>
-        <td class="qty">${esc(item.qty)}</td>
-        ${showPrice ? `<td class="price">${esc(lineTotal)}</td>` : ''}
+        <td class="amt">
+          <span class="qty">${esc(item.qty)}</span>
+          ${showPrice ? `<span class="price">${esc(lineTotal)}</span>` : ''}
+        </td>
       </tr>
     `
   }).join('')
@@ -227,14 +239,12 @@ function itemLinesHtml(order, { showPrice }) {
     <table class="lines">
       <colgroup>
         <col />
-        <col class="qty-col" />
-        ${showPrice ? '<col class="price-col" />' : ''}
+        <col class="amt-col" />
       </colgroup>
       <thead>
         <tr>
           <th>Items</th>
-          <th class="qty">Qty</th>
-          ${showPrice ? '<th class="price">Price</th>' : ''}
+          <th class="amt"><span class="qty">Qty</span>${showPrice ? '<span class="price">Price</span>' : ''}</th>
         </tr>
       </thead>
       <tbody>${rows}</tbody>
@@ -319,7 +329,7 @@ function unpaidPayHtml(order, ctx) {
   const cashRate = Math.max(0, Number(ctx.cashTaxPercent ?? branch.cashTaxPercent) || 0)
   const cardRate = Math.max(0, Number(ctx.cardTaxPercent ?? branch.cardTaxPercent) || 0)
   if (!cashRate && !cardRate) return ''
-  return `<hr class="dash" /><div class="pay-split">${payColumn('CASH', cashRate, methodBill(order, cashRate))}${payColumn('CARD', cardRate, methodBill(order, cardRate))}</div>`
+  return `<hr class="dash" /><div class="pay-split">${payColumn('CASH', cashRate, methodBill(order, cashRate))}<div class="pay-rule"></div>${payColumn('CARD', cardRate, methodBill(order, cardRate))}</div>`
 }
 
 function shell(title, body, options = {}) {
@@ -378,15 +388,18 @@ function shell(title, body, options = {}) {
     .tax { margin-top: 2px; font-size: 11px; font-weight: 600; line-height: 1.35; }
     .order-no { text-align: center; font-weight: 800; font-size: 14px; margin: 4px 0 0; }
     table.lines { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    table.lines col.qty-col { width: 44px; }
-    table.lines col.price-col { width: 84px; }
+    table.lines col.amt-col { width: 118px; }
     table.lines th, table.lines td { vertical-align: top; padding: 0; }
-    table.lines th { font-weight: 800; font-size: 11px; text-align: left; padding-bottom: 6px; color: #000; }
-    table.lines td { padding-bottom: 6px; }
-    table.lines th.qty, table.lines td.qty { text-align: center; font-weight: 500; font-size: 11px; }
-    table.lines th.price, table.lines td.price { text-align: right; font-weight: 500; font-size: 11px; white-space: nowrap; }
+    table.lines th { font-weight: 800; font-size: 10px; text-align: left; padding-bottom: 6px; color: #000; }
+    table.lines td { padding-bottom: 5px; }
+    table.lines th.amt, table.lines td.amt { text-align: right; white-space: nowrap; }
+    table.lines .qty { display: inline-block; width: 22px; text-align: right; font-weight: 600; font-size: 10px; }
+    table.lines .price { display: inline-block; width: 78px; text-align: right; font-weight: 600; font-size: 10px; }
+    table.lines .name { font-weight: 600; font-size: 10px; text-transform: uppercase; }
+    table.lines .var { font-size: 8px; font-weight: 600; text-transform: none; }
     .name { font-weight: 500; font-size: 11px; text-transform: uppercase; }
-    .sub, .note { color: #111; font-size: 11px; font-weight: 600; }
+    .sub, .note { color: #111; font-size: 9px; font-weight: 600; }
+    table.lines .sub, table.lines .note { font-size: 9px; }
     .trow {
       display: flex;
       justify-content: space-between;
@@ -412,8 +425,9 @@ function shell(title, body, options = {}) {
       filter: grayscale(1) contrast(1.55) brightness(0.62);
     }
     .footer { text-align: center; color: #000; font-size: 11px; font-weight: 700; }
-    .pay-split { display: flex; justify-content: space-between; gap: 10px; margin: 4px 0; color: #000; font-weight: 700; }
+    .pay-split { display: flex; align-items: stretch; gap: 8px; margin: 4px 0; color: #000; font-weight: 700; }
     .pay-col { flex: 1; }
+    .pay-rule { width: 0; border-left: 2px dashed #000; }
     .pay-head { font-weight: 800; margin-bottom: 2px; }
     @media print {
       body { margin: 0; }
@@ -451,7 +465,7 @@ function buildCustomerHtml(order, ctx, options) {
     <hr class="dash" />
     <div class="status">${paid ? 'PAID' : 'UNPAID'}</div>
     <div class="footer">
-      <div>Powered By Safinity RMS</div>
+      <div>Powered By Safinity Solutions 😉</div>
       <div>${esc(formatDateTime(new Date()))}</div>
     </div>
   `, options)
@@ -484,7 +498,7 @@ function buildProvisionHtml(order, ctx) {
     <div class="status">${paid ? 'PAID' : 'UNPAID'}</div>
     ${order.isEdited ? '<div class="status" style="font-size:16px;margin-top:0;">RUNNING ORDER</div>' : ''}
     <div class="footer">
-      <div>Powered By Safinity RMS</div>
+      <div>Powered By Safinity Solutions 😉</div>
       <div>${esc(formatDateTime(new Date()))}</div>
     </div>
   `)

@@ -589,7 +589,7 @@ Customer invoice (browser or QZ HTML), 80mm, Montserrat:
 - Title: Customer Invoice.
 - One row per field, label left, value right. Skip a field with no value. Do not print dashes, N/A, or Walk-in.
 - Dine-in prints the table. Delivery, Foodpanda, and Bites print the address, and the address may wrap.
-- Then order number, items with prices, totals, PAID or UNPAID, “Powered By Safinity RMS”, and the print time.
+- Then order number, items with prices, totals, PAID or UNPAID, “Powered By Safinity Solutions 😉”, and the print time.
 - Totals omit discount, tax, service, and delivery when they are zero.
 
 Wait until the font and images have loaded before calling print.
