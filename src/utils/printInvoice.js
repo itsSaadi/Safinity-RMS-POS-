@@ -41,14 +41,15 @@ function shopInfo(ctx = {}) {
     phones,
     strn: String(branch.strn || '').trim(),
     ntn: String(branch.ntn || '').trim(),
-    logo: String(branch.logoUrl || restaurant.logoUrl || mainLogoUrl() || '').trim(),
+    logo: String(branch.logoUrl || branch.logo || '').trim() || mainLogoUrl(),
   }
 }
 
 function logoHtml(url) {
-  const src = String(url || '').trim() || mainLogoUrl()
+  const fallback = mainLogoUrl()
+  const src = String(url || '').trim() || fallback
   if (!src) return ''
-  return `<img class="logo" src="${esc(src)}" alt="" />`
+  return `<img class="logo" src="${esc(src)}" alt="" onerror="this.onerror=null;this.src='${esc(fallback)}'" />`
 }
 
 const FONT_LINK = `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" />`
