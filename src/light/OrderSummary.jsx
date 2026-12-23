@@ -60,7 +60,7 @@ export default function OrderSummary({ totals }) {
         <div className="mt-2 space-y-1 text-xs text-[var(--pos-muted)]">
           <Row label="Subtotal" value={money(totals.subtotal)} />
           <Row label={discountLabel} value={money(totals.discount)} />
-          <Row label="Taxable" value={money(totals.taxable ?? Math.max(0, totals.subtotal - totals.discount))} />
+          {totals.taxInclusive ? <Row label="Taxable amount" value={money(totals.taxable)} /> : null}
           <Row label={taxLabel} value={money(totals.tax)} />
           <Row label="Service charges" value={money(service)} />
           {deliveryLike && <Row label="Delivery" value={`RS ${money(delivery)}`} />}

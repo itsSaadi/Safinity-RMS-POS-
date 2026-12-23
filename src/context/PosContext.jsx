@@ -186,38 +186,50 @@ export function cartCharges(cart, fees = {}) {
   return { service, delivery }
 }
 
+function roundMoney(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100
+}
+
 export function resolveTaxPercent(paymentType, { cashTaxPercent = 0, cardTaxPercent = 0, method } = {}) {
   const kind = String(paymentType?.kind || method || '').toLowerCase()
   const typeTax = Number(paymentType?.tax)
-  if (paymentType && Number.isFinite(typeTax) && typeTax > 0) return typeTax
-  if (kind === 'card') return Math.max(0, Number(cardTaxPercent) || 0)
-  return Math.max(0, Number(cashTaxPercent) || 0)
+  const typeRate = Number.isFinite(typeTax) && typeTax > 0 ? typeTax : 0
+  const cashRate = Math.max(0, Number(cashTaxPercent) || 0)
+  const cardRate = Math.max(0, Number(cardTaxPercent) || 0)
+  // Cash and card follow the branch rates. Other methods use their own payment-type rate.
+  if (kind === 'card') return cardRate || typeRate
+  if (kind === 'cash' || kind === 'later' || !kind) return cashRate || typeRate
+  return typeRate || cashRate
 }
 
 export function summarize(cart, taxPercent = 0, taxInclusive = false, fees = {}) {
   const count = cart.lines.reduce((sum, line) => sum + line.qty, 0)
-  const subtotal = cart.lines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0)
-  const discount = Math.min(subtotal, Math.max(0, Number(cart.discount) || 0))
+  const subtotal = roundMoney(cart.lines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0))
+  const discount = Math.min(subtotal, roundMoney(Math.max(0, Number(cart.discount) || 0)))
   const { service, delivery } = cartCharges(cart, fees)
-  const afterDiscount = Math.max(0, subtotal - discount)
+  const afterDiscount = roundMoney(Math.max(0, subtotal - discount))
   const percent = Math.max(0, Number(taxPercent) || 0)
   const inclusive = Boolean(taxInclusive)
-  const tax = inclusive
-    ? Math.round((afterDiscount * percent) / (100 + percent) * 100) / 100
-    : Math.round(afterDiscount * (percent / 100) * 100) / 100
+  // Exclusive: tax is added on top. Inclusive: tax is taken out of the same price.
+  const tax = percent > 0
+    ? (inclusive
+      ? roundMoney((afterDiscount * percent) / (100 + percent))
+      : roundMoney((afterDiscount * percent) / 100))
+    : 0
+  const taxable = inclusive ? roundMoney(afterDiscount - tax) : afterDiscount
   const total = inclusive
-    ? afterDiscount + service + delivery
-    : afterDiscount + tax + service + delivery
+    ? roundMoney(afterDiscount + service + delivery)
+    : roundMoney(afterDiscount + tax + service + delivery)
   return {
     subtotal,
     discount,
     service,
     delivery,
-    taxable: afterDiscount,
+    taxable,
     tax,
     taxPercent: percent,
     taxInclusive: inclusive,
-    total: Math.round(total * 100) / 100,
+    total,
     count,
   }
 }
@@ -1497,6 +1509,7 @@ export function PosProvider({ children }) {
         toast,
         branchId,
         kitchenEnabled,
+        printSlips: payment.skipKitchen ? 'customer' : 'both',
       })
     }
     return mapped

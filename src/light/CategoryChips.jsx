@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react'
 import { LayoutGrid } from 'lucide-react'
-import { categoryCovers } from '../data/catalog'
 import { usePos } from '../context/PosContext'
-import { branchLogoUrl } from '../components/BranchLogo'
+import { itemFallbackLogo } from '../components/BranchLogo'
 
 function CategoryThumb({ cover, logo, selected }) {
   const [failed, setFailed] = useState(false)
@@ -17,18 +16,20 @@ function CategoryThumb({ cover, logo, selected }) {
   }
 
   return (
-    <img
-      src={src}
-      alt=""
-      onError={() => setFailed(true)}
-      className="h-5 w-5 rounded-full bg-[#eef3fb] object-contain p-0.5"
-    />
+    <span className={`inline-grid h-5 w-5 shrink-0 overflow-hidden rounded-full ${selected ? 'bg-white/15' : 'bg-[#eef3fb]'}`}>
+      <img
+        src={src}
+        alt=""
+        onError={() => setFailed(true)}
+        className="h-full w-full object-cover object-center"
+      />
+    </span>
   )
 }
 
 export default function CategoryChips({ active, onChange }) {
   const { categories, products, user, branchId, branches } = usePos()
-  const logo = branchLogoUrl(user, { branchId, branches })
+  const logo = itemFallbackLogo(user, { branchId, branches })
   const counts = useMemo(() => {
     const map = new Map()
     for (const product of products) {
@@ -42,7 +43,7 @@ export default function CategoryChips({ active, onChange }) {
     <div className="no-scrollbar flex gap-1.5 overflow-x-auto py-0.5">
       {categories.map((category) => {
         const selected = active === category.id
-        const cover = category.image || categoryCovers[category.id]
+        const cover = category.image || ''
         const count = category.id === 'all' ? products.length : (counts.get(String(category.id)) || 0)
         return (
           <button

@@ -34,14 +34,12 @@ export default function ProductCard({ product, onOpen }) {
               className="absolute inset-0 h-full w-full object-cover object-center"
             />
           ) : (
-            <span className="absolute inset-0 grid place-items-center p-[18%]">
-              <img
-                src={fallbackSrc}
-                alt=""
-                onError={() => setLogoFailed(true)}
-                className="h-full w-full rounded-xl object-contain"
-              />
-            </span>
+            <img
+              src={fallbackSrc}
+              alt=""
+              onError={() => setLogoFailed(true)}
+              className="absolute inset-0 h-full w-full object-cover object-center"
+            />
           )}
           {!product.available && (
             <span className="absolute left-1.5 top-1.5 rounded-full bg-ink/80 px-1.5 py-0.5 text-[9px] font-bold text-white">

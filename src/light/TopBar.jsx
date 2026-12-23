@@ -9,7 +9,6 @@ import BranchHours from '../components/BranchHours'
 import BranchLogo from '../components/BranchLogo'
 import OfflineToggle from '../components/OfflineToggle'
 import { PendingBellBadge, PendingOrdersPanel, usePendingOrders } from '../components/orders/PendingOrdersInbox'
-import ChangePasswordForm from '../components/account/ChangePasswordForm'
 import { usePos } from '../context/PosContext'
 
 export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) {
@@ -92,7 +91,7 @@ export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) 
   return (
     <header className="relative z-40 grid shrink-0 grid-cols-[auto_1fr_auto] items-center gap-2 px-3 py-2">
       <div className="flex min-w-0 items-center gap-1.5">
-        <BranchLogo size={36} className="rounded-xl" />
+        <BranchLogo size={36} className="bg-white" />
         <BranchHours size="dense" />
         <BrandColorPicker />
       </div>
@@ -191,7 +190,7 @@ export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) 
               <p className="font-display text-2xl leading-none">{person}</p>
               <p className="mt-1 text-sm text-[#64748b]">{role} · {restaurant.counter}</p>
               <div className="mt-4 flex items-center gap-3 rounded-2xl bg-[#eef3fb] px-4 py-3 text-sm">
-                <BranchLogo size={40} className="rounded-xl" />
+                <BranchLogo size={40} className="bg-white" />
                 <div className="min-w-0">
                   <p className="text-[#64748b]">{branchLabel || 'Safinity RMS'}</p>
                   {user?.email && <p className="mt-1 truncate text-[#64748b]">{user.email}</p>}
@@ -199,7 +198,6 @@ export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) 
                 </div>
               </div>
               <BranchHours variant="card" className="mt-3" />
-              <ChangePasswordForm />
               <button
                 type="button"
                 onClick={async () => {

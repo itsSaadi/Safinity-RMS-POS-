@@ -27,14 +27,12 @@ export default function ProductCard({ product, onAdd }) {
             className="absolute inset-0 h-full w-full object-cover object-center"
           />
         ) : (
-          <span className="absolute inset-0 grid place-items-center p-[18%]">
-            <img
-              src={fallbackSrc}
-              alt=""
-              onError={() => setLogoFailed(true)}
-              className="h-full w-full rounded-xl object-contain"
-            />
-          </span>
+          <img
+            src={fallbackSrc}
+            alt=""
+            onError={() => setLogoFailed(true)}
+            className="absolute inset-0 h-full w-full object-cover object-center"
+          />
         )}
       </span>
       <span className="mt-2 truncate text-[12px] font-semibold leading-tight text-[#0f172a]">{product.name}</span>

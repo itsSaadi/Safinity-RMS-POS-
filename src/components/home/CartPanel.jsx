@@ -259,7 +259,8 @@ export default function CartPanel({ onEdit, onCheckout, onClose, mobile }) {
           ].filter(Boolean).join(' · ') || 'Discount'}
           value={pkr(totals.discount)}
         />
-        <Row label="Tax 15%" value={pkr(totals.tax)} />
+        {totals.taxInclusive ? <Row label="Taxable amount" value={pkr(totals.taxable)} /> : null}
+        <Row label={totals.taxInclusive ? `Tax incl. ${totals.taxPercent}%` : `Tax ${totals.taxPercent}%`} value={pkr(totals.tax)} />
         <Row label="Service charges" value={pkr(totals.service || 0)} />
         {deliveryLike && <Row label="Delivery" value={`RS ${Math.round(Number(totals.delivery) || 0).toLocaleString('en-PK')}`} />}
         <div className="mt-3 flex items-end justify-between">

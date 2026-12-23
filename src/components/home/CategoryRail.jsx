@@ -1,11 +1,11 @@
 import { LayoutGrid } from 'lucide-react'
 import { usePos } from '../../context/PosContext'
-import { branchLogoUrl } from '../BranchLogo'
+import { itemFallbackLogo } from '../BranchLogo'
 import FoodImage from '../ui/FoodImage'
 
 export default function CategoryRail({ active, onChange }) {
   const { categories, products, user, branchId, branches } = usePos()
-  const logo = branchLogoUrl(user, { branchId, branches })
+  const logo = itemFallbackLogo(user, { branchId, branches })
 
   return (
     <>

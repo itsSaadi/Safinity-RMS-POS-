@@ -3,7 +3,7 @@ import { Banknote, CreditCard, Smartphone, Wallet, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { resolveTaxPercent, summarize, usePos } from '../../context/PosContext'
 import { cashSuggestions, numericText, pkr } from '../../utils/format'
-import { printInvoice } from '../../utils/printInvoice'
+import { kitchenAdditions, printInvoice } from '../../utils/printInvoice'
 import { armPlacePrintWindows, consumeArmedKitchenWindow, consumeArmedPrintWindow } from '../../printing/printOrder'
 import Overlay from '../ui/Overlay'
 import { BusySpinner } from '../ui/ModuleLoader'
@@ -69,6 +69,7 @@ export default function CheckoutModal({ onClose }) {
       balance: method === 'credit' ? totals.total : 0,
     }
     const wasEditing = editing
+    const skipKitchen = editing && !kitchenAdditions(cart.lines).length
     const printCtx = {
       user,
       branchLabel,
@@ -80,7 +81,7 @@ export default function CheckoutModal({ onClose }) {
     let kitchenWindow = null
     try {
       // Arm once — placeOrder/printPlacedOrder reuses these (no second orphan popup).
-      const armed = armPlacePrintWindows(user, { kitchen: true })
+      const armed = armPlacePrintWindows(user, { kitchen: !skipKitchen })
       invoiceWindow = armed.customer
       kitchenWindow = armed.kitchen
     } catch (error) {
@@ -89,7 +90,7 @@ export default function CheckoutModal({ onClose }) {
     }
     setBusy(true)
     try {
-      const order = await placeOrder(payment)
+      const order = await placeOrder({ ...payment, skipKitchen })
       if (order?.offline) {
         const win = consumeArmedPrintWindow() || invoiceWindow
         const kot = consumeArmedKitchenWindow() || kitchenWindow
@@ -119,6 +120,7 @@ export default function CheckoutModal({ onClose }) {
         <div className="mt-2 space-y-0.5 rounded-xl bg-soft px-3 py-2 text-xs">
           <Mini label="Subtotal" value={pkr(totals.subtotal)} />
           <Mini label="Discount" value={pkr(totals.discount)} />
+          {totals.taxInclusive ? <Mini label="Taxable amount" value={pkr(totals.taxable)} /> : null}
           <Mini label={totals.taxInclusive ? `Tax incl. (${totals.taxPercent}%)` : `Tax (${totals.taxPercent}%)`} value={pkr(totals.tax)} />
           <Mini label="Service charges" value={pkr(totals.service || 0)} />
           {['delivery', 'foodpanda', 'bite'].includes(orderChannel) && (

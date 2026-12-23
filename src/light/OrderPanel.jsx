@@ -1,5 +1,5 @@
 import { Bike, NotebookPen, Percent, Printer, Table2, Trash2, UserRound, Users, X } from 'lucide-react'
-import { needsItemReduceApproval } from '../api'
+import { channelFromOrderCode, needsItemReduceApproval } from '../api'
 import { resolveTaxPercent, summarize, usePos } from '../context/PosContext'
 import { useBranchGate } from '../components/BranchHours'
 import EmptyBasket from '../components/EmptyBasket'
@@ -9,7 +9,7 @@ import Chip from './Chip'
 import OrderSummary from './OrderSummary'
 import TotalBar from './TotalBar'
 
-export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onWaiter, onRider, onPrint, onNote, onDiscount, onClear, onPayNow, onPayLater, onCancelEdit }) {
+export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onWaiter, onRider, onPrint, onNote, onDiscount, onClear, onPayNow, onPayLater, onCancelEdit, onReduce }) {
   const { cart, updateCart, setOrderType, setQty, removeLine, paymentTypes, tables, waiters, riders, orderTypes, orderChannel, taxInclusive, cashTaxPercent, cardTaxPercent, serviceFee, deliveryFee, deliveryCharges, editingOrder, user } = usePos()
   const selectedPayment = paymentTypes.find((item) => item.id === cart.paymentTypeId)
     || paymentTypes.find((item) => item.kind === payMethod || item.id === payMethod)
@@ -33,8 +33,15 @@ export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onW
   const needsApproval = needsItemReduceApproval(user)
   const branchGate = useBranchGate()
 
+  const askApproval = (line, qty) => {
+    onReduce?.({ line, qty, removing: qty <= 0 })
+  }
+
   const dropLine = (line) => {
-    if (editing && needsApproval && line.fromOrder) return
+    if (editing && needsApproval && line.fromOrder) {
+      askApproval(line, 0)
+      return
+    }
     removeLine(line.id)
   }
 
@@ -45,6 +52,7 @@ export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onW
       return
     }
     if (editing && needsApproval && line.fromOrder && qty < (Number(line.originalQty) || line.qty)) {
+      askApproval(line, qty)
       return
     }
     setQty(line.id, qty)
@@ -144,7 +152,16 @@ export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onW
       </div>
       <div className="flex flex-wrap gap-1 px-3 pb-1.5">
         {orderTypes.map((type) => (
-          <Chip key={type.code} compact className="!h-7 uppercase" active={cart.orderType === type.code} onClick={() => setOrderType(type)}>
+          <Chip
+            key={type.code}
+            compact
+            className="!h-7 uppercase"
+            active={cart.orderType === type.code}
+            onClick={() => {
+              setOrderType(type)
+              if (channelFromOrderCode(type.code) === 'dine-in') onTable?.()
+            }}
+          >
             {type.label}
           </Chip>
         ))}
@@ -161,7 +178,6 @@ export default function OrderPanel({ payMethod, onEdit, onCustomer, onTable, onW
           <CartItem
             key={line.id}
             line={line}
-            locked={editing && needsApproval && Boolean(line.fromOrder)}
             onEdit={() => onEdit(line)}
             onQty={(qty) => changeQty(line, qty)}
             onRemove={() => dropLine(line)}

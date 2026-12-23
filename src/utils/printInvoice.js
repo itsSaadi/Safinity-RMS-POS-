@@ -263,7 +263,8 @@ function totalsHtml(order) {
         money(discount),
       ]
       : null,
-    tax > 0 && !order.taxInclusive ? [`Tax${order.taxPercent ? ` (${order.taxPercent}%)` : ''}`, money(tax)] : null,
+    order.taxInclusive && tax > 0 ? ['Taxable amount', money(Math.max(0, subtotal - discount - tax))] : null,
+    tax > 0 ? [`${order.taxInclusive ? 'Tax incl.' : 'Tax'}${order.taxPercent ? ` (${order.taxPercent}%)` : ''}`, money(tax)] : null,
     service > 0 ? ['Service charges', money(service)] : null,
     delivery > 0 ? [`Delivery${order.deliveryRadiusKm ? ` (up to ${order.deliveryRadiusKm} km)` : ''}`, money(delivery)] : null,
     ['Total', money(order.amount)],

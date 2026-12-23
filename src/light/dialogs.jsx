@@ -27,15 +27,24 @@ const tableStatusMeta = {
   OUT_OF_SERVICE: { label: 'Closed', tone: 'closed' },
 }
 
-export default function LightDialogs({ dialog, close, openDialog, editor, payMethod, setPayMethod, onAdd, onUpdate }) {
+export default function LightDialogs({ dialog, close, openDialog, editor, payMethod, setPayMethod, onAdd, onUpdate, reduceRequest, onReduceApproved }) {
   if (!dialog) return null
+  if (dialog === 'reduce' && reduceRequest) {
+    return (
+      <ReducePinDialog
+        close={close}
+        removing={Boolean(reduceRequest.removing)}
+        onConfirm={onReduceApproved}
+      />
+    )
+  }
   if (dialog === 'clear') return <ClearDialog close={close} />
   if (dialog === 'discount') return <DiscountDialog close={close} />
   if (dialog === 'customer') return <CustomerDialog close={close} />
   if (dialog === 'table') return <TableDialog close={close} />
   if (dialog === 'waiter') return <WaiterDialog close={close} />
   if (dialog === 'rider') return <RiderDialog close={close} />
-  if (dialog === 'type' || dialog === 'menu') return <TypeDialog close={close} />
+  if (dialog === 'type' || dialog === 'menu') return <TypeDialog close={close} openDialog={openDialog} />
   if (dialog === 'item' && editor) return <ItemDialog editor={editor} close={close} onAdd={onAdd} onUpdate={onUpdate} />
   if (dialog === 'method' || dialog === 'pay') return <PayDialog close={close} openDialog={openDialog} payMethod={payMethod} setPayMethod={setPayMethod} take={dialog === 'pay'} />
   if (dialog === 'save') return <SaveDialog close={close} />
@@ -667,13 +676,22 @@ function TableDialog({ close }) {
   )
 }
 
-function TypeDialog({ close }) {
+function TypeDialog({ close, openDialog }) {
   const { cart, setOrderType, orderTypes } = usePos()
   return (
     <Modal title="Order type" onClose={close}>
       <div className="flex flex-wrap gap-2">
         {orderTypes.map((type) => (
-          <Chip key={type.code} className="uppercase" active={cart.orderType === type.code} onClick={() => { setOrderType(type); close() }}>
+          <Chip
+            key={type.code}
+            className="uppercase"
+            active={cart.orderType === type.code}
+            onClick={() => {
+              setOrderType(type)
+              if (channelFromOrderCode(type.code) === 'dine-in') openDialog?.('table')
+              else close()
+            }}
+          >
             {type.label}
           </Chip>
         ))}
@@ -810,7 +828,7 @@ function OrderCalc({ totals, lines = [], compact = false }) {
       <div className={`space-y-1 text-[var(--pos-muted)] ${lines.length ? 'border-t border-[var(--pos-border)] pt-2' : ''}`}>
         <CalcRow label="Subtotal" value={money(totals.subtotal)} />
         <CalcRow label="Discount" value={money(totals.discount)} />
-        <CalcRow label="Taxable" value={money(totals.taxable)} />
+        {totals.taxInclusive ? <CalcRow label="Taxable amount" value={money(totals.taxable)} /> : null}
         <CalcRow
           label={`${totals.taxInclusive ? 'Tax incl.' : 'Tax'} (${totals.taxPercent}%)`}
           value={money(totals.tax)}
@@ -910,6 +928,7 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
       balance: method === 'later' || method === 'credit' ? totals.total : 0,
     }
     const wasEditing = editing
+    const skipKitchen = editing && !kitchenAdditions(cart.lines).length
     const printCtx = {
       user,
       branchLabel,
@@ -920,7 +939,7 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
     let invoiceWindow = null
     let kitchenWindow = null
     try {
-      const armed = armPlacePrintWindows(user, { kitchen: true })
+      const armed = armPlacePrintWindows(user, { kitchen: !skipKitchen })
       invoiceWindow = armed.customer
       kitchenWindow = armed.kitchen
     } catch (error) {
@@ -929,7 +948,7 @@ function PayDialog({ close, openDialog, payMethod, setPayMethod, take }) {
     }
     setBusy(true)
     try {
-      const order = await placeOrder(payment)
+      const order = await placeOrder({ ...payment, skipKitchen })
       if (order?.offline) {
         const ticket = { ...order, change, amountReturn: change, received: payment.received }
         const win = consumeArmedPrintWindow() || invoiceWindow

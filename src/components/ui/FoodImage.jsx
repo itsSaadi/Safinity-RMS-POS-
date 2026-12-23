@@ -1,6 +1,10 @@
 import { useState } from 'react'
+import { usePos } from '../../context/PosContext'
+import { itemFallbackLogo } from '../BranchLogo'
 
-export default function FoodImage({ src, alt, className = '', fallbackSrc = '' }) {
+export default function FoodImage({ src, alt, className = '', fallbackSrc }) {
+  const { user, branchId, branches } = usePos()
+  const logo = fallbackSrc || itemFallbackLogo(user, { branchId, branches })
   const [failed, setFailed] = useState(false)
   const showProduct = Boolean(src) && !failed
 
@@ -13,10 +17,8 @@ export default function FoodImage({ src, alt, className = '', fallbackSrc = '' }
           className="h-full w-full object-cover"
           onError={() => setFailed(true)}
         />
-      ) : fallbackSrc ? (
-        <div className="grid h-full w-full place-items-center bg-[#f1f5f9]">
-          <img src={fallbackSrc} alt="" className="h-[55%] w-[55%] object-contain" />
-        </div>
+      ) : logo ? (
+        <img src={logo} alt="" className="h-full w-full object-cover object-center" />
       ) : (
         <div className="grid h-full w-full place-items-center">
           <span className="font-display text-4xl text-white/80">{alt?.slice(0, 1) || 'O'}</span>

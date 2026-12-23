@@ -18,11 +18,12 @@ import TopBar from './TopBar'
 
 export default function LightCounter() {
   const navigate = useNavigate()
-  const { products, productById, addLine, updateLine, toast, cart, cancelEditOrder, menuLoading, placeOrder, user, branchLabel, shiftRequired, currentShift, editingOrder, tables, kitchenEnabled } = usePos()
+  const { products, productById, addLine, updateLine, setQty, removeLine, toast, cart, cancelEditOrder, menuLoading, placeOrder, user, branchLabel, shiftRequired, currentShift, editingOrder, tables, kitchenEnabled } = usePos()
   const openingOrder = useRef(false)
   const [category, setCategory] = useState('all')
   const [query, setQuery] = useState('')
   const [dialog, setDialog] = useState(null)
+  const [reduceRequest, setReduceRequest] = useState(null)
   const [editor, setEditor] = useState(null)
   const [payMethod, setPayMethod] = useState('cash')
   const branchGate = useBranchGate()
@@ -40,6 +41,7 @@ export default function LightCounter() {
   const close = () => {
     setDialog(null)
     setEditor(null)
+    setReduceRequest(null)
   }
 
   const resetTicketUi = () => {
@@ -152,18 +154,17 @@ export default function LightCounter() {
             const selectedTable = tables.find((table) => table.id === cart.tableId)
             const cartLines = cart.lines.map((line) => ({ ...line }))
             const editing = Boolean(editingOrder?.id)
-            // Capture before save — edit open-order must print only newly added / changed lines.
+            // Capture before save — edit open-order prints only newly added / changed lines.
             const kitchenItems = editing ? kitchenAdditions(cartLines) : cartLines
-            if (editing && !kitchenItems.length) {
-              toast('No new items to send to kitchen', 'warn')
-              return
-            }
+            const printKitchen = kitchenItems.length > 0
             let kitchenWin = null
-            try {
-              kitchenWin = preparePrintWindow()
-            } catch (error) {
-              toast(error.message || 'Allow pop-ups to print invoices', 'bad')
-              return
+            if (printKitchen) {
+              try {
+                kitchenWin = preparePrintWindow()
+              } catch (error) {
+                toast(error.message || 'Allow pop-ups to print invoices', 'bad')
+                return
+              }
             }
             openingOrder.current = true
             try {
@@ -173,17 +174,19 @@ export default function LightCounter() {
                 received: 0,
                 print: false,
               })
-              const ticket = {
-                ...order,
-                customer: order.customer || cart.customer,
-                table: order.table || selectedTable?.label || '',
-                waiter: order.waiter || cart.waiter,
-                notes: order.notes || cart.notes,
+              if (printKitchen) {
+                const ticket = {
+                  ...order,
+                  customer: order.customer || cart.customer,
+                  table: order.table || selectedTable?.label || '',
+                  waiter: order.waiter || cart.waiter,
+                  notes: order.notes || cart.notes,
+                }
+                printInvoice('kitchen', {
+                  ...ticket,
+                  kitchenItems,
+                }, printCtx, kitchenWin)
               }
-              printInvoice('kitchen', {
-                ...ticket,
-                kitchenItems,
-              }, printCtx, kitchenWin)
               resetTicketUi()
             } catch (error) {
               kitchenWin?.close()
@@ -238,6 +241,10 @@ export default function LightCounter() {
             if (payMethod === 'later') setPayMethod('cash')
             openDialog('pay')
           }}
+          onReduce={(request) => {
+            setReduceRequest(request)
+            openDialog('reduce')
+          }}
           onCancelEdit={() => {
             cancelEditOrder()
             resetTicketUi()
@@ -255,6 +262,13 @@ export default function LightCounter() {
         setPayMethod={setPayMethod}
         onAdd={addLine}
         onUpdate={updateLine}
+        reduceRequest={reduceRequest}
+        onReduceApproved={() => {
+          const request = reduceRequest
+          if (!request?.line) return
+          if (request.qty <= 0) removeLine(request.line.id)
+          else setQty(request.line.id, request.qty)
+        }}
       />
     </div>
   )
