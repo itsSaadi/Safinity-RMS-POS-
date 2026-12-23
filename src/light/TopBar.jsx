@@ -123,7 +123,7 @@ export default function TopBar({ onHome, onOrders, onKitchen, onMore, onBell }) 
             }`}
           >
             <ClipboardList size={14} />
-            Today Orders
+            Open Orders
           </button>
         )}
       </nav>

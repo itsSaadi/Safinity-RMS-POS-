@@ -16,7 +16,7 @@ const morePaths = ['/more', '/history', '/riders', '/stats', '/expenses', '/cash
 
 const bottomLinks = [
   { to: '/', label: 'Home', icon: Home, end: true },
-  { to: '/orders', label: 'Today Orders', icon: ClipboardList, permission: 'order:read' },
+  { to: '/orders', label: 'Open Orders', icon: ClipboardList, permission: 'order:read' },
   { to: '/kitchen', label: 'Kitchen', icon: ChefHat, permission: 'kitchen:read' },
   { to: '/more', label: 'More', icon: LayoutGrid },
 ]
@@ -152,7 +152,7 @@ export default function TopBar() {
             className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold ${pill(onOrdersPage)}`}
           >
             <ClipboardList size={14} />
-            Today Orders
+            Open Orders
           </button>
         )}
       </nav>
@@ -352,7 +352,7 @@ export function BottomNav() {
             className={`flex flex-col items-center gap-1 rounded-2xl py-1 text-[11px] font-semibold ${isActive ? (lightBar ? 'text-orange-600' : 'text-orange-400') : lightBar ? 'text-muted' : 'text-white/60'}`}
           >
             <link.icon size={18} />
-            {link.label === 'Today Orders' ? 'Orders' : link.label}
+            {link.label}
           </NavLink>
         )
       })}

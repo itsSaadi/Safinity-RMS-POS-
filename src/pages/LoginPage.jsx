@@ -17,7 +17,7 @@ const SHOTS = [
   },
   {
     src: '/login/pos-orders.png',
-    alt: 'Today orders',
+    alt: 'Open orders',
     style: {
       top: '22%',
       left: '18%',
