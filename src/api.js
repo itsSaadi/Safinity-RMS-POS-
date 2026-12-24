@@ -604,6 +604,30 @@ export async function reviewPendingOrder(id, { action, reason } = {}) {
   })
 }
 
+/** Cashier accepts or rejects Tab lines added after the original order was accepted. */
+export async function reviewPendingItems(id, { action, reason, pendingItemIds } = {}) {
+  return api(`/orders/${id}/pending-items/review`, {
+    method: 'POST',
+    body: JSON.stringify({
+      action,
+      ...(action === 'reject' ? { reason: String(reason || '').trim() } : {}),
+      ...(pendingItemIds?.length ? { pendingItemIds: pendingItemIds.map(String) } : {}),
+    }),
+  })
+}
+
+export function isPendingItemAdd(order) {
+  if (!order?.hasPendingItems) return false
+  return String(order.apiStatus || order.status || '').toUpperCase() !== 'PENDING'
+}
+
+export function pendingBoardKey(order) {
+  if (!order?.id) return ''
+  if (!isPendingItemAdd(order)) return `new:${order.id}`
+  const ids = (order.pendingItems || []).map((item) => String(item.id || '')).filter(Boolean).sort().join(',')
+  return `adds:${order.id}:${ids || 'waiting'}`
+}
+
 /** Every order in a createdAt range. Pages until a short page, capped at 20 pages. */
 export async function fetchOrdersInRange({ branchId, restaurantId, from, to, limit = 100 } = {}) {
   const rows = []
@@ -727,6 +751,38 @@ export function prepToApiStatus(prep = '') {
   return 'RECEIVED'
 }
 
+function mapOrderItem(item, orderId, index, prefix = 'item') {
+  const choiceMap = {}
+  for (const choice of item.choices || []) {
+    if (!choice.choiceGroupId || !choice.choiceId) continue
+    const key = String(choice.choiceGroupId)
+    const picked = Array.isArray(choiceMap[key]) ? choiceMap[key] : []
+    choiceMap[key] = [...picked, String(choice.choiceId)]
+  }
+  return {
+    id: String(item.id || item._id || `${orderId}-${prefix}-${index}`),
+    productId: String(item.menuItemId || item.productId || ''),
+    name: item.name || 'Item',
+    qty: Number(item.quantity ?? item.qty) || 1,
+    station: item.station || item.kitchenName || '',
+    unitPrice: Number(item.unitPrice) || 0,
+    variationId: item.variationId ? String(item.variationId) : null,
+    variation: item.variationName || item.variation || null,
+    choiceMap,
+    choices: (item.choices || []).map((choice) => (typeof choice === 'string' ? choice : choice.name)).filter(Boolean),
+    choiceDetails: (item.choices || []).map((choice) => (
+      typeof choice === 'string'
+        ? { name: choice, price: 0 }
+        : { name: choice.name, price: Number(choice.unitPrice) || 0 }
+    )).filter((choice) => choice.name),
+    addons: [],
+    instructions: item.notes || item.instructions || '',
+    categoryId: item.categoryId ? String(item.categoryId._id || item.categoryId.id || item.categoryId) : '',
+    categoryName: item.categoryName || '',
+    ready: Boolean(item.ready),
+  }
+}
+
 export function mapOrder(row, extras = {}) {
   if (!row) return null
   const id = String(row.id || row._id)
@@ -801,36 +857,9 @@ export function mapOrder(row, extras = {}) {
     deliveryRadiusKm: row.deliveryRadiusKm == null || row.deliveryRadiusKm === '' ? '' : Number(row.deliveryRadiusKm),
     deliveryRadiusChargeId: row.deliveryRadiusChargeId ? String(row.deliveryRadiusChargeId) : '',
     notes: row.notes || '',
-    items: (row.items || []).map((item, index) => {
-      const choiceMap = {}
-      for (const choice of item.choices || []) {
-        if (!choice.choiceGroupId || !choice.choiceId) continue
-        const key = String(choice.choiceGroupId)
-        const picked = Array.isArray(choiceMap[key]) ? choiceMap[key] : []
-        choiceMap[key] = [...picked, String(choice.choiceId)]
-      }
-      return {
-        id: String(item.id || item._id || `${id}-item-${index}`),
-        productId: String(item.menuItemId || ''),
-        name: item.name || 'Item',
-        qty: Number(item.quantity) || 1,
-        station: item.station || item.kitchenName || '',
-        unitPrice: Number(item.unitPrice) || 0,
-        variationId: item.variationId ? String(item.variationId) : null,
-        variation: item.variationName || null,
-        choiceMap,
-        choices: (item.choices || []).map((choice) => choice.name).filter(Boolean),
-        choiceDetails: (item.choices || []).map((choice) => ({
-          name: choice.name,
-          price: Number(choice.unitPrice) || 0,
-        })).filter((choice) => choice.name),
-        addons: [],
-        instructions: item.notes || '',
-        categoryId: item.categoryId ? String(item.categoryId._id || item.categoryId.id || item.categoryId) : '',
-        categoryName: item.categoryName || '',
-        ready: Boolean(item.ready),
-      }
-    }),
+    items: (row.items || []).map((item, index) => mapOrderItem(item, id, index)),
+    pendingItems: (row.pendingItems || []).map((item, index) => mapOrderItem(item, id, index, 'pending')),
+    hasPendingItems: Boolean(row.hasPendingItems) || (row.pendingItems || []).length > 0,
   }
 }
 

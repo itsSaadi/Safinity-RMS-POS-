@@ -33,6 +33,19 @@ function CollectForm({ orderId }) {
 
   if (!order) return null
 
+  if (order.hasPendingItems) {
+    return (
+      <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+        <button type="button" aria-label="Close" className="absolute inset-0 bg-ink/45 backdrop-blur-[2px]" onClick={cancelCollect} />
+        <div role="dialog" aria-modal="true" className="relative w-full max-w-md rounded-3xl bg-surface p-5 text-ink shadow-dock">
+          <p className="text-base font-extrabold">{orderLabel(order)}</p>
+          <p className="mt-2 text-sm font-semibold text-[#c2410c]">Accept or reject added items first</p>
+          <button type="button" onClick={cancelCollect} className="mt-4 h-10 w-full rounded-xl bg-[#1e293b] text-sm font-bold text-white">Close</button>
+        </div>
+      </div>
+    )
+  }
+
   const receivedNum = Number(received) || 0
   const change = method === 'cash' ? Math.max(0, receivedNum - due) : 0
 

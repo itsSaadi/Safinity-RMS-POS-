@@ -102,7 +102,7 @@ function endOfLocalDayIso(value) {
 }
 
 export default function OrdersPage({ source = 'today' }) {
-  const { orders, history, orderTypes, loadOrders, ordersLoading, branchId, user, setPrepStatus, startCollect, startEditOrder, canEditOrder, offline, kitchenEnabled } = usePos()
+  const { orders, history, orderTypes, loadOrders, ordersLoading, branchId, user, setPrepStatus, startCollect, startEditOrder, canEditOrder, offline, kitchenEnabled, toast } = usePos()
   const navigate = useNavigate()
   const readOnly = source === 'history'
   const deskActions = readOnly && isBranchManager(user)
@@ -199,6 +199,10 @@ export default function OrdersPage({ source = 'today' }) {
 
   const pay = (order) => {
     if (readOnly && !historyPay) return
+    if (order.hasPendingItems) {
+      toast('Accept or reject added items first', 'warn')
+      return
+    }
     startCollect(order.id, order)
     navigate('/')
   }
@@ -301,6 +305,7 @@ export default function OrdersPage({ source = 'today' }) {
                   const canPay = (!readOnly || historyPay || deskActions)
                     && order.paymentStatus !== 'paid'
                     && order.prepStatus !== 'cancelled'
+                    && !order.hasPendingItems
                   const showEdit = !readOnly && canEditOrder(order)
                   return (
                     <tr key={order.id}>
@@ -319,6 +324,7 @@ export default function OrdersPage({ source = 'today' }) {
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-1">
                           <Badge tone={order.paymentStatus}>{order.paymentStatus}</Badge>
+                          {order.hasPendingItems ? <span className="rounded-full bg-[#fff7ed] px-2 py-0.5 text-[10px] font-bold uppercase text-[#c2410c]">Items added</span> : null}
                         </div>
                       </td>
                       <td className="px-4 py-3"><Badge tone={order.prepStatus}>{prepLabel(order.prepStatus)}</Badge></td>
@@ -379,6 +385,7 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, deskActio
   const canPay = (!readOnly || allowPay || deskActions)
     && order.paymentStatus !== 'paid'
     && order.prepStatus !== 'cancelled'
+    && !order.hasPendingItems
   const items = order.items || []
   const tone = toneFor(order.prepStatus)
 
@@ -409,6 +416,9 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, deskActio
             <OrderTypeChip type={order.type} />
             {order.isEdited ? (
               <span className="rounded-full bg-[#0f172a] px-2 py-0.5 text-[10px] font-bold uppercase text-white">Running Order</span>
+            ) : null}
+            {order.hasPendingItems ? (
+              <span className="rounded-full bg-[#fff7ed] px-2 py-0.5 text-[10px] font-bold uppercase text-[#c2410c]">Items added</span>
             ) : null}
             {!canAct ? <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase">{prepLabel(order.prepStatus)}</span> : null}
           </div>
@@ -450,6 +460,9 @@ function OrderCard({ order, onOpen, onStatus, onPay, onEdit, readOnly, deskActio
         {(order.offline || order.pendingSync) ? ' · waiting to send' : ''}
         {order.syncError ? ` · ${order.syncError}` : ''}
       </p>
+      {order.hasPendingItems ? (
+        <p className="shrink-0 px-3 pb-2 text-[11px] font-bold text-[#c2410c]">Accept or reject added items first</p>
+      ) : null}
 
       {(canAct || canPay) && order.prepStatus !== 'cancelled' ? (
         <div className="flex items-center justify-between gap-2 border-t border-[#e8eef6] bg-white px-2 py-1.5">

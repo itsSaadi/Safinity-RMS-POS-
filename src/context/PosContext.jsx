@@ -1817,6 +1817,11 @@ export function PosProvider({ children }) {
   }
 
   const startCollect = (orderId, snapshot) => {
+    const current = snapshot?.id ? snapshot : knownOrder(orderId)
+    if (current?.hasPendingItems) {
+      toast('Accept or reject added items first', 'warn')
+      return
+    }
     if (snapshot?.id) upsertOrder(snapshot)
     setCollectingId(orderId)
   }
@@ -1831,6 +1836,11 @@ export function PosProvider({ children }) {
     const paymentTypeId = payment.paymentTypeId
     if (!paymentTypeId) {
       toast('Choose a payment type', 'bad')
+      return null
+    }
+    const waiting = knownOrder(orderId)
+    if (waiting?.hasPendingItems) {
+      toast('Accept or reject added items first', 'warn')
       return null
     }
     const amountPaid = Math.max(0, Number(payment.received != null ? payment.received : payment.amountPaid) || 0)

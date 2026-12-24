@@ -14,9 +14,11 @@ export default function OrderDrawer({ order, onClose, readOnly = false, deskActi
   const [busy, setBusy] = useState(false)
   const canCancel = !readOnly && can('order:cancel') && order.apiStatus !== 'CANCELLED' && order.prepStatus !== 'cancelled'
   const showEdit = !readOnly && canEditOrder(order)
+  const waitingAdds = Boolean(order.hasPendingItems)
   const showPay = (!readOnly || allowPay || deskActions)
     && order.paymentStatus !== 'paid'
     && order.prepStatus !== 'cancelled'
+    && !waitingAdds
 
   const onCancel = async () => {
     if (busy) return
@@ -73,6 +75,26 @@ export default function OrderDrawer({ order, onClose, readOnly = false, deskActi
         </div>
         <div className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto px-3.5 pb-2">
           {!order.items?.length && <EmptyNote emoji="🍽️" title="No items" className="py-6" />}
+          {waitingAdds ? (
+            <p className="rounded-xl bg-[#fff7ed] px-2.5 py-2 text-[11px] font-bold text-[#c2410c]">
+              Accept or reject added items first
+            </p>
+          ) : null}
+          {(order.pendingItems || []).length ? (
+            <div className="space-y-1">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-[#c2410c]">Items added</p>
+              {(order.pendingItems || []).map((item) => (
+                <div key={item.id} className="rounded-xl border border-[#fed7aa] bg-[#fff7ed] px-2.5 py-1.5">
+                  <div className="flex items-baseline justify-between gap-2 text-sm font-bold leading-tight text-[#0f172a]">
+                    <span className="min-w-0 truncate">{item.qty} × {lineName(item)}</span>
+                    <span className="shrink-0 text-xs">{pkr(item.unitPrice * item.qty)}</span>
+                  </div>
+                  {lineMeta(item) && <p className="mt-0.5 text-[11px] leading-4 text-[#64748b]">{lineMeta(item)}</p>}
+                  {item.instructions && <p className="text-[11px] italic text-[#b45309]">“{item.instructions}”</p>}
+                </div>
+              ))}
+            </div>
+          ) : null}
           {(order.items || []).map((item) => (
             <div key={item.id} className="rounded-xl bg-[#f8fafc] px-2.5 py-1.5">
               <div className="flex items-baseline justify-between gap-2 text-sm font-bold leading-tight text-[#0f172a]">
